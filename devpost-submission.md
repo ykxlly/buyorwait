@@ -53,7 +53,7 @@ possible, without giving up the cloud model when it isn't.
 - All AI inference goes through **Firebase AI Logic** (Web SDK, Google AI backend).
   The generative model is created with `InferenceMode.PREFER_ON_DEVICE`, so prompts run
   on-device with Gemini Nano in Chrome when available and fall back to the cloud
-  (gemini-2.5-flash) otherwise — one call, hybrid by design.
+  (gemini-3.5-flash-lite) otherwise — one call, hybrid by design.
 - **App Check** is enabled as required by Firebase AI Logic. The submission build sets a
   fixed App Check debug token in code before the SDK initializes, and the same token is
   registered in the Firebase Console (reCAPTCHA Enterprise is supported via config for
@@ -110,7 +110,7 @@ and the 48-hour waiting-list concept carry over from the original tool.
 
 ## Built with
 
-Firebase AI Logic · Gemini Nano (on-device, Chrome) · Gemini 2.5 Flash (cloud) ·
+Firebase AI Logic · Gemini Nano (on-device, Chrome) · Gemini 3.5 Flash-Lite (cloud) ·
 Firebase App Check · HTML/CSS/JavaScript · localStorage
 
 ## Links to fill in before submitting

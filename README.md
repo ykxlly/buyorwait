@@ -98,4 +98,4 @@ after 48 hours.
 **AI second opinion:** the inputs and scores are sent as a structured prompt to a
 Firebase AI Logic generative model created with `InferenceMode.PREFER_ON_DEVICE`,
 so the prompt runs on-device (Gemini Nano) when available and falls back to the
-cloud model (gemini-2.5-flash) otherwise.
+cloud model (gemini-3.5-flash-lite) otherwise.

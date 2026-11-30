@@ -833,9 +833,13 @@ async function initModel() {
 
   const aiModule = await import(CDN + "firebase-ai.js");
   const ai = aiModule.getAI(app, { backend: new aiModule.GoogleAIBackend() });
-  const params = { model: "gemini-2.5-flash" };
+  const params = { model: "gemini-3.5-flash-lite" };
   if (aiModule.InferenceMode) {
     params.mode = aiModule.InferenceMode.PREFER_ON_DEVICE; // hybrid: on-device first, cloud fallback
+    // In hybrid mode the SDK takes the cloud model from inCloudParams and
+    // defaults to gemini-2.0-flash-lite, which has been retired (API 404).
+    // Pin the current model explicitly.
+    params.inCloudParams = { model: "gemini-3.5-flash-lite" };
   }
   return aiModule.getGenerativeModel(ai, params);
 }
