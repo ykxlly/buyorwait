@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="description" content="BuyOrWait — check the numbers before you buy, then ask Firebase AI Logic hybrid inference for a second opinion. On-device first, cloud when it isn't.">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>BuyOrWait — Hybrid AI Shopping Judge</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #f5f5f7;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --faint: #86868b;
+    --border: rgba(0, 0, 0, 0.08);
+    --hairline: rgba(0, 0, 0, 0.06);
+    --accent: #0071e3;
+    --accent-hover: #0077ed;
+    --accent-press: #006edb;
+    --accent-soft: rgba(0, 113, 227, 0.1);
+    --track: #e8e8ed;
+    --error-text: #d70015;
+    --error-bg: #fff0f0;
+    --error-border: rgba(215, 0, 21, 0.25);
+    --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.04);
+    --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.1);
+    --ring: 0 0 0 4px rgba(0, 113, 227, 0.18);
+    --ease: cubic-bezier(0.28, 0.11, 0.32, 1);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    overflow-x: clip; /* the hero glow bleeds past the edges on purpose */
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: rgba(0, 113, 227, 0.22); }
+
+  /* ---------- Hero ---------- */
+  header {
+    position: relative;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 72px 24px 8px;
+    text-align: center;
+    overflow: visible;
+  }
+  header::before {
+    content: "";
+    position: absolute;
+    inset: -140px -20% auto;
+    height: 420px;
+    background:
+      radial-gradient(420px 240px at 22% 30%, rgba(0, 113, 227, 0.13), transparent 70%),
+      radial-gradient(460px 260px at 78% 20%, rgba(162, 89, 255, 0.12), transparent 70%),
+      radial-gradient(380px 220px at 55% 80%, rgba(48, 209, 88, 0.08), transparent 70%);
+    pointer-events: none;
+    z-index: -1;
+  }
+  .app-icon {
+    width: 72px; height: 72px;
+    margin: 0 auto 22px;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #0a84ff 0%, #5e5ce6 55%, #bf5af2 100%);
+    box-shadow: 0 10px 28px rgba(64, 84, 220, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    display: grid; place-items: center;
+  }
+  .app-icon svg { display: block; }
+  .eyebrow {
+    margin: 0 0 14px;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  header h1 {
+    margin: 0;
+    font-size: clamp(38px, 7vw, 56px);
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.022em;
+  }
+  header h1 .grad {
+    background: linear-gradient(92deg, #0090ff 0%, #5e5ce6 48%, #bf5af2 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+  }
+  header p.lede {
+    max-width: 600px;
+    margin: 18px auto 0;
+    color: var(--muted);
+    font-size: 17px;
+    line-height: 1.6;
+  }
+  .hero-badges {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    justify-content: center;
+    margin-top: 22px;
+  }
+  .hero-badge {
+    padding: 5px 12px;
+    border-radius: 980px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+    color: var(--muted);
+    font-size: 12px; font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .hero-badge strong { color: var(--text); font-weight: 700; }
+
+  /* ---------- Layout & cards ---------- */
+  main { max-width: 760px; margin: 0 auto; padding: 28px 24px 56px; }
+  .section-heading {
+    display: flex; align-items: baseline; gap: 10px;
+    margin: 0 0 16px 4px;
+    font-size: 22px; font-weight: 700; line-height: 1.3;
+    letter-spacing: -0.012em;
+  }
+  .section-heading .sub {
+    color: var(--faint);
+    font-size: 13px; font-weight: 500; letter-spacing: 0;
+  }
+  form, .content-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    box-shadow: var(--shadow-card);
+  }
+  form { padding: 30px; }
+  .content-card { padding: 30px; }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  #result .content-card, #ai-section .content-card, #pending-section .content-card {
+    animation: rise 0.55s var(--ease) both;
+  }
+
+  /* ---------- Form ---------- */
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 18px; }
+  .field { min-width: 0; }
+  .field.full { grid-column: 1 / -1; }
+  label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }
+  .hint { margin: -4px 0 9px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+  input[type="text"], input[type="number"], select {
+    display: block; width: 100%; min-height: 50px;
+    padding: 12px 15px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit; font-size: 16px;
+    transition: border-color 0.2s var(--ease), background 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  }
+  input::placeholder { color: var(--faint); }
+  input:hover, select:hover { background: var(--track); }
+  input:focus, select:focus {
+    outline: none;
+    background: var(--surface);
+    border-color: var(--accent);
+    box-shadow: var(--ring);
+  }
+  select {
+    appearance: none; -webkit-appearance: none;
+    padding-right: 40px;
+    background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25 10.5 1.75' fill='none' stroke='%2386868b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 15px center;
+    cursor: pointer;
+  }
+  select:focus { background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25 10.5 1.75' fill='none' stroke='%2386868b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+
+  .range-row { display: flex; align-items: center; gap: 16px; min-height: 50px; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    flex: 1; height: 6px; border-radius: 99px;
+    background: var(--track);
+    cursor: pointer; outline-offset: 6px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: #fff;
+    border: 0.5px solid rgba(0, 0, 0, 0.08);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18), 0 0 1px rgba(0, 0, 0, 0.1);
+    transition: transform 0.15s var(--ease);
+  }
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.08); }
+  input[type="range"]::-webkit-slider-thumb:active { transform: scale(1.14); }
+  input[type="range"]::-moz-range-thumb {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: #fff; border: 0.5px solid rgba(0, 0, 0, 0.08);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);
+  }
+  input[type="range"]::-moz-range-track { height: 6px; border-radius: 99px; background: var(--track); }
+  .range-value {
+    display: grid; place-items: center;
+    flex: 0 0 48px; height: 44px;
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 18px; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  button { font: inherit; cursor: pointer; }
+  .primary {
+    width: 100%; min-height: 54px;
+    margin-top: 28px; padding: 14px 22px;
+    border: 0; border-radius: 980px;
+    background: var(--accent); color: #fff;
+    font-size: 16px; font-weight: 600; letter-spacing: -0.005em;
+    transition: background 0.2s var(--ease), transform 0.15s var(--ease), opacity 0.2s;
+  }
+  .primary:hover { background: var(--accent-hover); }
+  .primary:active { background: var(--accent-press); transform: scale(0.985); }
+  .primary:disabled { opacity: 0.55; cursor: wait; transform: none; }
+  .secondary {
+    padding: 8px 16px;
+    border: 0; border-radius: 980px;
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 13.5px; font-weight: 600;
+    transition: background 0.2s var(--ease), transform 0.15s var(--ease);
+  }
+  .secondary:hover { background: rgba(0, 113, 227, 0.17); }
+  .secondary:active { transform: scale(0.97); }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .error {
+    margin-top: 16px; padding: 13px 16px;
+    border: 1px solid var(--error-border); border-radius: 12px;
+    background: var(--error-bg); color: var(--error-text);
+    font-size: 13.5px; font-weight: 500;
+  }
+
+  /* ---------- Result ---------- */
+  #result, #ai-section, #pending-section { margin-top: 40px; }
+  #result, #ai-section { display: none; }
+  .verdict-box {
+    --verdict-color: #5f5f66; --verdict-bg: #f5f5f7;
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    padding: 26px 28px;
+    border-radius: 20px;
+    background: var(--verdict-bg);
+    transition: background 0.4s var(--ease);
+  }
+  .verdict-box.buy  { --verdict-color: #1d7a36; --verdict-bg: #e8f8ec; }
+  .verdict-box.wait { --verdict-color: #a85b00; --verdict-bg: #fff3dd; }
+  .verdict-box.no   { --verdict-color: #c2060f; --verdict-bg: #ffeceb; }
+  .verdict-label {
+    margin: 0 0 2px;
+    color: var(--verdict-color);
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em;
+  }
+  .verdict {
+    margin: 0;
+    color: var(--verdict-color);
+    font-size: clamp(32px, 6vw, 42px);
+    font-weight: 700; line-height: 1.15; letter-spacing: -0.02em;
+  }
+  .verdict-score { margin: 8px 0 0; color: var(--muted); font-size: 13.5px; }
+  .score-gauge { position: relative; flex: 0 0 112px; width: 112px; height: 112px; color: var(--verdict-color); }
+  .score-gauge svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+  .gauge-track, .gauge-fill { fill: none; stroke-width: 9; }
+  .gauge-track { stroke: currentColor; opacity: 0.13; }
+  .gauge-fill { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray 1s var(--ease); }
+  .gauge-number {
+    position: absolute; inset: 0;
+    display: grid; place-content: center; text-align: center;
+    font-size: 27px; font-weight: 700; line-height: 1; letter-spacing: -0.01em;
+  }
+  .gauge-number small { margin-top: 5px; color: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; }
+
+  .subheading { margin: 30px 0 10px; font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; }
+  .table-wrap { overflow-x: auto; margin: 0 -6px; padding: 0 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 13px 8px; border-bottom: 1px solid var(--hairline); text-align: left; vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--faint); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  td:last-child { color: var(--muted); }
+  td.num { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14.5px; }
+  .bar-cell { width: 24%; min-width: 76px; }
+  .bar { height: 6px; overflow: hidden; border-radius: 99px; background: var(--track); }
+  @keyframes bar-in { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  .bar-fill {
+    height: 100%; border-radius: 99px;
+    background: linear-gradient(90deg, #0090ff, #5e5ce6);
+    transform-origin: left center;
+    animation: bar-in 0.9s var(--ease) both;
+  }
+
+  ul.reasons { margin: 4px 0 0; padding: 0; list-style: none; font-size: 14.5px; }
+  ul.reasons li { position: relative; margin: 10px 0; padding-left: 20px; line-height: 1.55; }
+  ul.reasons li::before {
+    content: ""; position: absolute; left: 2px; top: 0.52em;
+    width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  }
+  .note { color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+  #reeval-note { margin: 22px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); }
+
+  /* ---------- AI panel ---------- */
+  .ai-badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 12px 4px 10px;
+    border-radius: 980px;
+    background: var(--accent-soft); color: var(--accent);
+    font-size: 11px; font-weight: 700; letter-spacing: 0.07em;
+  }
+  .ai-badge::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: linear-gradient(135deg, #0090ff, #bf5af2);
+  }
+  #ai-output { white-space: pre-wrap; font-size: 15px; line-height: 1.65; margin: 16px 0 0; }
+  #ai-output:empty { margin: 0; }
+  #ai-status { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; }
+  #ai-status:empty { margin: 0; }
+
+  /* ---------- Waiting list ---------- */
+  .pending-item {
+    padding: 18px;
+    border: 1px solid var(--border); border-radius: 16px;
+    background: var(--surface);
+    font-size: 13.5px;
+    transition: border-color 0.25s var(--ease), background 0.25s var(--ease);
+  }
+  .pending-item + .pending-item { margin-top: 12px; }
+  .pending-item:hover { border-color: rgba(0, 0, 0, 0.16); }
+  .pending-item.due { border-color: rgba(255, 159, 10, 0.55); background: #fffaf0; }
+  .due-label { color: #a85b00; font-weight: 600; }
+
+  footer {
+    max-width: 760px; margin: 0 auto;
+    padding: 0 24px 44px;
+    color: var(--faint); font-size: 12.5px; line-height: 1.6; text-align: center;
+  }
+
+  /* ---------- Small screens ---------- */
+  @media (max-width: 560px) {
+    header { padding: 52px 20px 4px; }
+    header p.lede { font-size: 16px; }
+    main { padding: 22px 16px 44px; }
+    form, .content-card { padding: 22px; border-radius: 20px; }
+    .form-grid { grid-template-columns: 1fr; }
+    .field.full { grid-column: auto; }
+    .verdict-box { padding: 20px; gap: 16px; }
+    .score-gauge { flex-basis: 88px; width: 88px; height: 88px; }
+    .gauge-number { font-size: 22px; }
+    table { min-width: 480px; }
+    .section-heading { font-size: 20px; }
+  }
+
+  /* ---------- Dark mode ---------- */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --surface: #1c1c1e;
+      --surface-2: #2c2c2e;
+      --text: #f5f5f7;
+      --muted: #a1a1a6;
+      --faint: #86868b;
+      --border: rgba(255, 255, 255, 0.1);
+      --hairline: rgba(255, 255, 255, 0.08);
+      --accent: #2997ff;
+      --accent-hover: #3aa2ff;
+      --accent-press: #1f86e5;
+      --accent-soft: rgba(41, 151, 255, 0.16);
+      --track: #38383a;
+      --error-text: #ff6961;
+      --error-bg: rgba(255, 59, 48, 0.12);
+      --error-border: rgba(255, 105, 97, 0.35);
+      --shadow-card: none;
+      --shadow-pop: none;
+      --ring: 0 0 0 4px rgba(41, 151, 255, 0.25);
+    }
+    .secondary:hover { background: rgba(41, 151, 255, 0.24); }
+    .verdict-box { --verdict-color: #d1d1d6; --verdict-bg: #2c2c2e; }
+    .verdict-box.buy  { --verdict-color: #63da85; --verdict-bg: rgba(48, 209, 88, 0.14); }
+    .verdict-box.wait { --verdict-color: #ffb340; --verdict-bg: rgba(255, 159, 10, 0.14); }
+    .verdict-box.no   { --verdict-color: #ff6961; --verdict-bg: rgba(255, 59, 48, 0.14); }
+    .pending-item:hover { border-color: rgba(255, 255, 255, 0.24); }
+    .pending-item.due { background: rgba(255, 159, 10, 0.1); }
+    input[type="range"]::-webkit-slider-thumb { background: #f5f5f7; }
+    input[type="range"]::-moz-range-thumb { background: #f5f5f7; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="app-icon" aria-hidden="true">
+    <svg width="38" height="38" viewBox="0 0 38 38" fill="none">
+      <path d="M7 24.5a13 13 0 1 1 24 0" stroke="#fff" stroke-width="3.4" stroke-linecap="round" opacity="0.55"/>
+      <path d="M7 24.5a13 13 0 0 1 8.2-11.6" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>
+      <path d="M19 24.5 25 14" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>
+      <circle cx="19" cy="24.5" r="3" fill="#fff"/>
+    </svg>
+  </div>
+  <p class="eyebrow">#BuildHybridAI · Firebase AI Logic</p>
+  <h1>Buy it? <span class="grad">Wait.</span><br>Check the numbers first.</h1>
+  <p class="lede">BuyOrWait pauses the impulse buy. A transparent scoring model — budget impact,
+  cost-per-use, necessity, and desire discounted for sale pressure — gives a first verdict.
+  Then Firebase AI Logic hybrid inference reviews it: on-device with Gemini Nano when available,
+  in the cloud when it is not. The final decision is always yours.</p>
+  <div class="hero-badges">
+    <span class="hero-badge"><strong>Hybrid inference</strong> · on-device first</span>
+    <span class="hero-badge"><strong>Transparent</strong> · every score explained</span>
+    <span class="hero-badge"><strong>48 hours</strong> · cooling-off list</span>
+  </div>
+</header>
+<main>
+  <h2 class="section-heading">Your purchase <span class="sub">Takes about 20 seconds</span></h2>
+  <form id="judge-form" novalidate>
+    <div class="form-grid">
+    <div class="field full">
+      <label for="name">Product name</label>
+      <input type="text" id="name" placeholder="e.g. Wireless earbuds" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="price">Price (JPY)</label>
+      <input type="number" id="price" min="1" inputmode="numeric" placeholder="e.g. 12800">
+    </div>
+    <div class="field">
+      <label for="budget">Monthly free budget (JPY)</label>
+      <p class="hint">What you can freely spend after rent, food and other fixed costs.</p>
+      <input type="number" id="budget" min="1" inputmode="numeric" placeholder="e.g. 30000">
+    </div>
+    <div class="field">
+      <label for="uses">Expected uses per month</label>
+      <input type="number" id="uses" min="1" inputmode="numeric" placeholder="e.g. 20">
+    </div>
+    <div class="field">
+      <label for="months">Expected months of use</label>
+      <input type="number" id="months" min="1" inputmode="numeric" placeholder="e.g. 12">
+    </div>
+    <div class="field">
+      <label for="substitute">Do you already own a substitute?</label>
+      <select id="substitute">
+        <option value="none">No</option>
+        <option value="partial">Something that partly covers it</option>
+        <option value="enough">Something that fully covers it</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="desire">How much do you want it? (1–10)</label>
+      <div class="range-row">
+        <input type="range" id="desire" min="1" max="10" step="1" value="5" aria-label="How much do you want it, from 1 to 10">
+        <span class="range-value" id="desire-value">5</span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="pressure">Sale deadline</label>
+      <select id="pressure">
+        <option value="none">No sale / no deadline</option>
+        <option value="h72">Ends within 72 hours</option>
+        <option value="h24">Ends within 24 hours</option>
+        <option value="h6">Ends within 6 hours</option>
+      </select>
+    </div>
+    </div>
+    <button type="submit" class="primary">Judge it</button>
+    <div id="form-error" class="error" style="display:none;"></div>
+  </form>
+
+  <section id="result" aria-live="polite">
+    <h2 class="section-heading">Verdict</h2>
+    <div class="content-card">
+    <div class="verdict-box">
+      <div><p class="verdict-label">VERDICT</p><p class="verdict" id="verdict"></p>
+      <p class="verdict-score" id="verdict-score"></p></div>
+      <div class="score-gauge" aria-hidden="true"><svg viewBox="0 0 100 100"><circle class="gauge-track" cx="50" cy="50" r="42"></circle><circle class="gauge-fill" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="0 100"></circle></svg><span class="gauge-number"><span class="gauge-value">0</span><small> / 100</small></span></div>
+    </div>
+    <h3 class="subheading">Score breakdown</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Factor</th><th>Score</th><th></th><th>How it was calculated</th></tr></thead>
+      <tbody id="breakdown"></tbody>
+    </table></div>
+    <h3 class="subheading">Reasons</h3>
+    <ul class="reasons" id="reasons"></ul>
+    <p class="note" id="reeval-note" style="display:none;"></p>
+    </div>
+  </section>
+
+  <section id="ai-section" aria-live="polite">
+    <h2 class="section-heading">AI second opinion</h2>
+    <div class="content-card">
+      <span class="ai-badge">FIREBASE AI LOGIC · HYBRID INFERENCE</span>
+      <p class="note" style="margin-top:14px;">The scoring model above is deterministic and fully transparent. This second opinion is
+      generated by a Gemini model through Firebase AI Logic: it runs on-device (Gemini Nano in Chrome)
+      when available for speed and privacy, and falls back to the cloud model otherwise.</p>
+      <button type="button" class="primary" id="ai-button" style="margin-top:18px;">Ask AI for a second opinion</button>
+      <p id="ai-output"></p>
+      <p id="ai-status"></p>
+    </div>
+  </section>
+
+  <section id="pending-section" style="display:none;">
+    <h2 class="section-heading">Waiting list</h2>
+    <div class="content-card">
+    <p class="note" style="margin-top:0;">Items judged “Wait”. After 48 hours, check whether you still want them.</p>
+    <div id="pending-list"></div>
+    </div>
+  </section>
+</main>
+<footer>
+  Your inputs are stored only in this browser (localStorage), except the summary sent to Firebase AI Logic when you request an AI second opinion.
+</footer>
+<script src="firebase-config.js"></script>
+<script>
+  // App Check debug token for this submission build.
+  // It must be set BEFORE the Firebase SDK initializes App Check (the module
+  // script below), and the same token is registered in the Firebase Console
+  // under App Check -> Apps -> Manage debug tokens.
+  self.FIREBASE_APPCHECK_DEBUG_TOKEN = "028bdbd3-05fe-4ea0-bbe7-6707b45177cd";
+</script>
+<script>
+"use strict";
+
+/* ---------- Deterministic scoring model (ported from the original Shopping Judge) ---------- */
+
+var PRESSURE = {
+  none: { factor: 1.0, label: "No sale" },
+  h72:  { factor: 0.9, label: "Ends within 72 hours" },
+  h24:  { factor: 0.75, label: "Ends within 24 hours" },
+  h6:   { factor: 0.6, label: "Ends within 6 hours" }
+};
+var SUBSTITUTE = {
+  none:    { score: 100, label: "None" },
+  partial: { score: 50,  label: "Partial substitute" },
+  enough:  { score: 10,  label: "Full substitute" }
+};
+var STORAGE_KEY = "buyOrWaitPending";
+var lastJudgement = null; // { input, result } — used by the AI second opinion
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function fmt(n) { return Math.round(n).toLocaleString("en-US"); }
+
+function judge(input) {
+  var ratio = input.price / input.budget;
+  var scoreA = clamp(100 * (1 - ratio), 0, 100);
+
+  var totalUses = input.uses * input.months;
+  var cpu = input.price / totalUses;
+  var logLow = Math.log(100), logHigh = Math.log(5000);
+  var scoreU = clamp(100 * (logHigh - Math.log(Math.max(cpu, 1))) / (logHigh - logLow), 0, 100);
+
+  var scoreNs = SUBSTITUTE[input.substitute].score;
+
+  var p = PRESSURE[input.pressure];
+  var desireRaw = input.desire * 10;
+  var scoreD = desireRaw * p.factor;
+
+  var total = 0.30 * scoreA + 0.30 * scoreU + 0.20 * scoreNs + 0.20 * scoreD;
+
+  var verdict;
+  var overBudget = input.price > input.budget;
+  if (overBudget) verdict = "Don't buy";
+  else if (total >= 65) verdict = "Buy";
+  else if (total >= 45) verdict = "Wait";
+  else verdict = "Don't buy";
+
+  var reasons = [];
+  if (overBudget) {
+    reasons.push("The price exceeds your monthly free budget, so the hard budget rule returns “Don't buy”.");
+  }
+  if (scoreA < 40) {
+    reasons.push("The price is large relative to your monthly free budget, which drags the budget-impact score down.");
+  } else if (scoreA >= 70) {
+    reasons.push("The price fits comfortably inside your monthly free budget.");
+  }
+  if (scoreU < 40) {
+    reasons.push("Cost per use is ¥" + fmt(cpu) + ", which is high and lowers the efficiency score.");
+  } else if (scoreU >= 70) {
+    reasons.push("Cost per use is ¥" + fmt(cpu) + " — good efficiency over its expected lifetime.");
+  }
+  if (input.substitute === "enough") {
+    reasons.push("Something you already own fully covers this, so the necessity score is low.");
+  } else if (input.substitute === "partial") {
+    reasons.push("Something you already own partly covers this, so the necessity score is mid-range.");
+  }
+  if (p.factor < 1) {
+    reasons.push("Because the sale ends soon, your self-reported desire (" + input.desire + "/10) was discounted to about " + Math.round(scoreD) + " points. Urgency is known to inflate how much we think we want things (hyperbolic discounting).");
+  }
+  if (verdict === "Wait") {
+    reasons.push("Don't decide now. Wait 48 hours and judge again — if you still want it then, it is probably real.");
+  }
+  if (reasons.length === 0) {
+    reasons.push("No factor showed a major weakness.");
+  }
+
+  return {
+    total: total, verdict: verdict, overBudget: overBudget,
+    scoreA: scoreA, scoreU: scoreU, scoreNs: scoreNs, scoreD: scoreD,
+    ratio: ratio, cpu: cpu, totalUses: totalUses,
+    pressureFactor: p.factor, reasons: reasons
+  };
+}
+
+function loadPending() {
+  try {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) { return []; }
+}
+function savePending(list) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch (e) {}
+}
+
+function renderPending() {
+  var list = loadPending();
+  var section = document.getElementById("pending-section");
+  var box = document.getElementById("pending-list");
+  if (list.length === 0) { section.style.display = "none"; return; }
+  section.style.display = "block";
+  box.innerHTML = "";
+  var now = Date.now();
+  list.forEach(function (item, idx) {
+    var div = document.createElement("div");
+    div.className = "pending-item" + (now >= item.reEvalAt ? " due" : "");
+    var head = document.createElement("p");
+    head.style.margin = "0 0 4px";
+    var nameEl = document.createElement("strong");
+    nameEl.textContent = item.name || "(no name)";
+    head.appendChild(nameEl);
+    head.appendChild(document.createTextNode(" — ¥" + fmt(item.price) + " · previous score " + Math.round(item.score)));
+    div.appendChild(head);
+    var due = document.createElement("p");
+    due.style.margin = "0 0 8px";
+    var when = new Date(item.reEvalAt);
+    var whenText = when.toLocaleString("en-US");
+    if (now >= item.reEvalAt) {
+      due.className = "due-label";
+      due.textContent = "Time to re-evaluate (due " + whenText + "). Has your desire changed?";
+    } else {
+      due.textContent = "Re-evaluate after " + whenText + ".";
+    }
+    div.appendChild(due);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "secondary";
+    btn.textContent = "Re-evaluate this item";
+    btn.addEventListener("click", function () {
+      fillForm(item.input);
+      var list2 = loadPending();
+      list2.splice(idx, 1);
+      savePending(list2);
+      renderPending();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    div.appendChild(btn);
+    box.appendChild(div);
+  });
+}
+
+function fillForm(input) {
+  document.getElementById("name").value = input.name || "";
+  document.getElementById("price").value = input.price;
+  document.getElementById("budget").value = input.budget;
+  document.getElementById("uses").value = input.uses;
+  document.getElementById("months").value = input.months;
+  document.getElementById("substitute").value = input.substitute;
+  document.getElementById("desire").value = input.desire;
+  document.getElementById("desire-value").textContent = input.desire;
+  document.getElementById("pressure").value = input.pressure;
+}
+
+function barRow(label, score, detail) {
+  var tr = document.createElement("tr");
+  var td1 = document.createElement("td"); td1.textContent = label;
+  var td2 = document.createElement("td"); td2.className = "num"; td2.textContent = Math.round(score);
+  var td3 = document.createElement("td"); td3.className = "bar-cell";
+  var bar = document.createElement("div"); bar.className = "bar";
+  var fill = document.createElement("div"); fill.className = "bar-fill";
+  fill.style.width = clamp(score, 0, 100) + "%";
+  bar.appendChild(fill); td3.appendChild(bar);
+  var td4 = document.createElement("td"); td4.textContent = detail;
+  tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4);
+  return tr;
+}
+
+document.getElementById("desire").addEventListener("input", function (e) {
+  document.getElementById("desire-value").textContent = e.target.value;
+});
+
+document.getElementById("judge-form").addEventListener("submit", function (e) {
+  e.preventDefault();
+  var errBox = document.getElementById("form-error");
+  var input = {
+    name: document.getElementById("name").value.trim(),
+    price: Number(document.getElementById("price").value),
+    budget: Number(document.getElementById("budget").value),
+    uses: Number(document.getElementById("uses").value),
+    months: Number(document.getElementById("months").value),
+    substitute: document.getElementById("substitute").value,
+    desire: Number(document.getElementById("desire").value),
+    pressure: document.getElementById("pressure").value
+  };
+  var errors = [];
+  if (!(input.price > 0)) errors.push("Enter a price.");
+  if (!(input.budget > 0)) errors.push("Enter your monthly free budget.");
+  if (!(input.uses > 0)) errors.push("Enter expected uses per month.");
+  if (!(input.months > 0)) errors.push("Enter expected months of use.");
+  if (errors.length > 0) {
+    errBox.textContent = errors.join(" ");
+    errBox.style.display = "block";
+    document.getElementById("result").style.display = "none";
+    return;
+  }
+  errBox.style.display = "none";
+
+  var r = judge(input);
+  lastJudgement = { input: input, result: r };
+
+  var verdictBox = document.querySelector(".verdict-box");
+  verdictBox.className = "verdict-box " + (r.verdict === "Buy" ? "buy" : r.verdict === "Wait" ? "wait" : "no");
+  document.querySelector(".gauge-fill").setAttribute("stroke-dasharray", clamp(r.total, 0, 100) + " 100");
+  document.querySelector(".gauge-value").textContent = Math.round(r.total);
+  document.getElementById("verdict").textContent = r.verdict;
+  document.getElementById("verdict-score").textContent = "Total score " + Math.round(r.total) + " / 100";
+
+  var tbody = document.getElementById("breakdown");
+  tbody.innerHTML = "";
+  tbody.appendChild(barRow("Budget impact", r.scoreA,
+    "Price is " + Math.round(r.ratio * 100) + "% of your monthly free budget"));
+  tbody.appendChild(barRow("Cost efficiency", r.scoreU,
+    "¥" + fmt(r.cpu) + " per use over " + fmt(r.totalUses) + " uses"));
+  tbody.appendChild(barRow("Necessity", r.scoreNs,
+    "Substitute: “" + SUBSTITUTE[input.substitute].label + "”"));
+  tbody.appendChild(barRow("Desire (adjusted)", r.scoreD,
+    r.pressureFactor < 1
+      ? "Discounted ×" + r.pressureFactor + " for sale urgency"
+      : "No discount applied"));
+
+  var ul = document.getElementById("reasons");
+  ul.innerHTML = "";
+  r.reasons.forEach(function (text) {
+    var li = document.createElement("li");
+    li.textContent = text;
+    ul.appendChild(li);
+  });
+
+  var note = document.getElementById("reeval-note");
+  if (r.verdict === "Wait") {
+    var reAt = Date.now() + 48 * 60 * 60 * 1000;
+    var list = loadPending();
+    list.push({ name: input.name, price: input.price, score: r.total, input: input, reEvalAt: reAt });
+    savePending(list);
+    note.textContent = "Saved to the waiting list. Re-evaluate after " + new Date(reAt).toLocaleString("en-US") + ".";
+    note.style.display = "block";
+    renderPending();
+  } else {
+    note.style.display = "none";
+  }
+
+  document.getElementById("ai-output").textContent = "";
+  document.getElementById("ai-status").textContent = "";
+  document.getElementById("ai-section").style.display = "block";
+  var result = document.getElementById("result");
+  result.style.display = "block";
+  result.scrollIntoView({ behavior: "smooth" });
+});
+
+renderPending();
+</script>
+<script type="module">
+/* ---------- AI second opinion via Firebase AI Logic (hybrid inference) ----------
+   All AI inference in this app goes through Firebase AI Logic.
+   InferenceMode.PREFER_ON_DEVICE runs the prompt on-device with Gemini Nano
+   (Chrome's built-in model) when it is available, and falls back to the
+   cloud Gemini model otherwise — one SDK call, both paths. */
+
+const SDK_VERSION = "12.6.0";
+const CDN = "https://www.gstatic.com/firebasejs/" + SDK_VERSION + "/";
+
+const statusEl = document.getElementById("ai-status");
+const outputEl = document.getElementById("ai-output");
+const buttonEl = document.getElementById("ai-button");
+
+let modelPromise = null;
+
+function configReady() {
+  const cfg = window.FIREBASE_CONFIG;
+  return cfg && cfg.apiKey && cfg.apiKey !== "YOUR_API_KEY" && cfg.projectId && cfg.appId;
+}
+
+async function initModel() {
+  if (!configReady()) {
+    throw new Error("Firebase is not configured yet. Paste your web app config into firebase-config.js (see README.md). The scoring verdict above works fully offline in the meantime.");
+  }
+  const { initializeApp } = await import(CDN + "firebase-app.js");
+  const app = initializeApp(window.FIREBASE_CONFIG);
+
+  // Firebase AI Logic requires App Check. This submission build uses the
+  // debug token set in the inline script above (self.FIREBASE_APPCHECK_DEBUG_TOKEN),
+  // which is registered in the Firebase Console. If a reCAPTCHA Enterprise
+  // site key is configured instead, that provider takes precedence.
+  try {
+    const appCheckModule = await import(CDN + "firebase-app-check.js");
+    if (window.FIREBASE_CONFIG.appCheckSiteKey) {
+      appCheckModule.initializeAppCheck(app, {
+        provider: new appCheckModule.ReCaptchaEnterpriseProvider(window.FIREBASE_CONFIG.appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true
+      });
+    } else {
+      if (!self.FIREBASE_APPCHECK_DEBUG_TOKEN) {
+        self.FIREBASE_APPCHECK_DEBUG_TOKEN = true; // SDK prints a token to the console
+      }
+      appCheckModule.initializeAppCheck(app, { isTokenAutoRefreshEnabled: true });
+    }
+  } catch (e) {
+    console.warn("App Check initialization skipped:", e);
+  }
+
+  const aiModule = await import(CDN + "firebase-ai.js");
+  const ai = aiModule.getAI(app, { backend: new aiModule.GoogleAIBackend() });
+  const params = { model: "gemini-2.5-flash" };
+  if (aiModule.InferenceMode) {
+    params.mode = aiModule.InferenceMode.PREFER_ON_DEVICE; // hybrid: on-device first, cloud fallback
+  }
+  return aiModule.getGenerativeModel(ai, params);
+}
+
+async function onDeviceStatus() {
+  // Best-effort indicator only: Chrome exposes the built-in model as LanguageModel.
+  try {
+    if (self.LanguageModel && LanguageModel.availability) {
+      const a = await LanguageModel.availability();
+      return "On-device Gemini Nano: " + a + ".";
+    }
+  } catch (e) { /* not available in this browser */ }
+  return "On-device Gemini Nano: not exposed by this browser (cloud path will be used).";
+}
+
+function buildPrompt(j) {
+  const i = j.input, r = j.result;
+  return [
+    "You are a calm, honest shopping advisor. A deterministic scoring model has judged a purchase.",
+    "Give a short second opinion in plain English (3-4 sentences, no markdown, no list).",
+    "Agree or respectfully push back on the verdict, name the single strongest factor, and end with one concrete question the buyer should ask themselves before paying.",
+    "",
+    "Product: " + (i.name || "(unnamed)"),
+    "Price: ¥" + i.price + " / Monthly free budget: ¥" + i.budget,
+    "Expected use: " + i.uses + " times a month for " + i.months + " months (cost per use ≈ ¥" + Math.round(r.cpu) + ")",
+    "Existing substitute: " + i.substitute,
+    "Self-reported desire: " + i.desire + "/10, sale pressure: " + i.pressure,
+    "Scores — budget impact " + Math.round(r.scoreA) + ", cost efficiency " + Math.round(r.scoreU) +
+      ", necessity " + Math.round(r.scoreNs) + ", desire (adjusted) " + Math.round(r.scoreD) +
+      ", total " + Math.round(r.total) + "/100",
+    "Model verdict: " + r.verdict
+  ].join("\n");
+}
+
+buttonEl.addEventListener("click", async () => {
+  if (!window.__lastJudgementRef || !window.__lastJudgementRef()) {
+    statusEl.textContent = "Judge a purchase first, then ask for a second opinion.";
+    return;
+  }
+  buttonEl.disabled = true;
+  outputEl.textContent = "";
+  statusEl.textContent = "Thinking… " + await onDeviceStatus();
+  try {
+    if (!modelPromise) modelPromise = initModel();
+    const model = await modelPromise;
+    const result = await model.generateContent(buildPrompt(window.__lastJudgementRef()));
+    outputEl.textContent = result.response.text();
+    statusEl.textContent = "Answered via Firebase AI Logic (hybrid: on-device preferred, cloud fallback). " + await onDeviceStatus();
+  } catch (err) {
+    modelPromise = null;
+    statusEl.textContent = "AI second opinion unavailable: " + (err && err.message ? err.message : err);
+  } finally {
+    buttonEl.disabled = false;
+  }
+});
+</script>
+<script>
+  // Bridge so the module script can read the latest judgement from the classic script.
+  window.__lastJudgementRef = function () { return lastJudgement; };
+</script>
+</body>
+</html>
