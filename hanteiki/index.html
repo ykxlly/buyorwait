@@ -36,6 +36,23 @@
   input[type="range"] { width: 220px; accent-color: var(--ink); }
   .counts { margin-left: auto; font-size: 14px; color: var(--sub); }
   .counts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .flow { display: flex; align-items: stretch; gap: 0; margin: 16px 0 4px; flex-wrap: wrap; }
+  .flow .step {
+    flex: 1 1 140px; background: var(--card); border: 1px solid var(--line);
+    padding: 12px 14px; font-size: 13.5px;
+  }
+  .flow .step b { display: block; font-size: 14.5px; margin-bottom: 2px; }
+  .flow .arrow { align-self: center; padding: 0 8px; color: var(--sub); }
+  .flow .step.pass { border-top: 3px solid var(--pass); }
+  .flow .step.review { border-top: 3px solid var(--review); }
+  .flow .step.reject { border-top: 3px solid var(--reject); }
+  .summary { display: flex; gap: 16px; flex-wrap: wrap; margin: 16px 0 4px; }
+  .summary .box {
+    flex: 1 1 160px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 6px; padding: 14px 16px;
+  }
+  .summary .num { font-size: 30px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .summary .cap { font-size: 12.5px; color: var(--sub); }
   .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
   @media (max-width: 820px) { .board { grid-template-columns: 1fr; } }
   .col { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 14px; min-height: 120px; }
@@ -71,6 +88,26 @@
     <h1>判定機 ― AIエージェントの判定を、確率で3つに分ける</h1>
     <p class="lede">AIの判定結果を確率で受け取り、確信度が高いものだけ自動で通し、迷うものだけ人が見る。AIに任せる範囲と人が責任を持つ範囲を、運用の形で分ける仕組みです。</p>
   </header>
+
+  <h2>仕組み</h2>
+  <div class="flow">
+    <div class="step"><b>入力</b>判定したい案件が入る</div>
+    <div class="arrow">→</div>
+    <div class="step"><b>AI判定</b>「通してよい確率」を出す</div>
+    <div class="arrow">→</div>
+    <div class="step pass"><b>自動通過</b>確率0.8以上。人は見ない</div>
+    <div class="step review"><b>人間確認</b>確率0.2〜0.8。人が最終判断</div>
+    <div class="step reject"><b>差し戻し</b>確率0.2未満。理由を付けて戻す</div>
+  </div>
+  <p class="note">全部を人が見るとAIを入れた意味がなくなり、全部をAIに任せると誤判定がそのまま外に出ます。判定機は、任せる範囲を確率で管理する中間の仕組みです。</p>
+
+  <h2>実測サマリー（2026年12月8日）</h2>
+  <div class="summary">
+    <div class="box"><div class="num">10件</div><div class="cap">判定した案件数（応募資格の一次判定）</div></div>
+    <div class="box"><div class="num">2件</div><div class="cap">人が確認に回った件数。残り8件は自動で振り分け</div></div>
+    <div class="box"><div class="num">約0.5秒</div><div class="cap">1件あたりの判定時間（中央値）</div></div>
+  </div>
+  <p class="note">条件が曖昧な案件（学年条件が未公表のピッチ大会、GPA条件のある研究プログラム）は中間帯に入り、人間確認に回りました。明確な案件は自動で振り分けられています。</p>
 
   <h2>デモの題材</h2>
   <p class="note">応募資格の一次判定を題材にしています。「日本の大学にのみ在籍する日本国籍の学部1年生（19歳）が応募資格を満たすか」を、案件10件についてAIに判定させました。確率は2026年12月8日にGemini Decisions API（gemini-decision-1）で実測した値です。</p>
