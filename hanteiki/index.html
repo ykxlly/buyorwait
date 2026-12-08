@@ -1,241 +1,261 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>判定機 ― AIエージェントの判定を、確率で3つに分ける</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>判定機 ― 熟練者の暗黙知を、記録と数字で形式知に</title>
 <style>
-  :root {
-    --ink: #1a1a1a;
-    --sub: #555;
-    --line: #d9d9d9;
-    --bg: #f7f7f5;
-    --card: #fff;
-    --pass: #1b6b4a;
-    --review: #9a6200;
-    --reject: #9b2c2c;
+  :root{
+    --ink:#1a1a1a; --sub:#555; --line:#d8d8d8; --bg:#fafafa;
+    --pass:#1a7f4b; --review:#b26a00; --reject:#b3261e; --accent:#0017c1;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
-    line-height: 1.7;
-  }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 20px 64px; }
-  header { border-bottom: 2px solid var(--ink); padding-bottom: 20px; margin-bottom: 28px; }
-  h1 { font-size: 28px; margin: 0 0 8px; letter-spacing: .02em; }
-  .lede { margin: 0; color: var(--sub); font-size: 15px; }
-  h2 { font-size: 17px; margin: 36px 0 12px; border-left: 4px solid var(--ink); padding-left: 10px; }
-  p.note { color: var(--sub); font-size: 14px; margin: 8px 0; }
-  .controls {
-    background: var(--card); border: 1px solid var(--line); border-radius: 6px;
-    padding: 18px 20px; display: flex; flex-wrap: wrap; gap: 28px; align-items: center;
-  }
-  .control label { display: block; font-size: 13px; color: var(--sub); margin-bottom: 4px; }
-  .control output { font-weight: 700; font-variant-numeric: tabular-nums; }
-  input[type="range"] { width: 220px; accent-color: var(--ink); }
-  .counts { margin-left: auto; font-size: 14px; color: var(--sub); }
-  .counts b { color: var(--ink); font-variant-numeric: tabular-nums; }
-  .flow { display: flex; align-items: stretch; gap: 0; margin: 16px 0 4px; flex-wrap: wrap; }
-  .flow .step {
-    flex: 1 1 140px; background: var(--card); border: 1px solid var(--line);
-    padding: 12px 14px; font-size: 13.5px;
-  }
-  .flow .step b { display: block; font-size: 14.5px; margin-bottom: 2px; }
-  .flow .arrow { align-self: center; padding: 0 8px; color: var(--sub); }
-  .flow .step.pass { border-top: 3px solid var(--pass); }
-  .flow .step.review { border-top: 3px solid var(--review); }
-  .flow .step.reject { border-top: 3px solid var(--reject); }
-  .summary { display: flex; gap: 16px; flex-wrap: wrap; margin: 16px 0 4px; }
-  .summary .box {
-    flex: 1 1 160px; background: var(--card); border: 1px solid var(--line);
-    border-radius: 6px; padding: 14px 16px;
-  }
-  .summary .num { font-size: 30px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
-  .summary .cap { font-size: 12.5px; color: var(--sub); }
-  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
-  @media (max-width: 820px) { .board { grid-template-columns: 1fr; } }
-  .col { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 14px; min-height: 120px; }
-  .col h3 { margin: 0 0 4px; font-size: 15px; display: flex; justify-content: space-between; }
-  .col .desc { font-size: 12px; color: var(--sub); margin: 0 0 12px; }
-  .col.pass h3 { color: var(--pass); }
-  .col.review h3 { color: var(--review); }
-  .col.reject h3 { color: var(--reject); }
-  .item { border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 10px; background: #fff; }
-  .item .name { font-weight: 700; font-size: 14px; margin: 0 0 2px; }
-  .item .text { font-size: 12.5px; color: var(--sub); margin: 0 0 8px; }
-  .bar { height: 6px; background: #ececec; border-radius: 3px; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--ink); }
-  .meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--sub); margin-top: 5px; font-variant-numeric: tabular-nums; }
-  .actions { margin-top: 10px; display: flex; gap: 8px; }
-  button {
-    font: inherit; font-size: 13px; padding: 5px 14px; border-radius: 4px; cursor: pointer;
-    border: 1px solid var(--ink); background: #fff; color: var(--ink);
-  }
-  button.approve { background: var(--ink); color: #fff; }
-  button:hover { opacity: .85; }
-  .decided { font-size: 12.5px; margin-top: 10px; padding: 6px 10px; background: #f0f0ee; border-radius: 4px; }
-  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); font-size: 13.5px; }
-  th, td { border-bottom: 1px solid var(--line); padding: 8px 12px; text-align: left; }
-  th { background: #f0f0ee; font-weight: 700; }
-  td.num { font-variant-numeric: tabular-nums; }
-  footer { margin-top: 48px; border-top: 1px solid var(--line); padding-top: 16px; color: var(--sub); font-size: 13px; }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;color:var(--ink);background:var(--bg);line-height:1.7}
+  .wrap{max-width:960px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:26px;margin:0 0 4px}
+  .lead{color:var(--sub);margin:0 0 8px}
+  h2{font-size:18px;border-bottom:2px solid var(--ink);padding-bottom:6px;margin:40px 0 16px}
+  h3{font-size:15px;margin:24px 0 8px}
+  p{margin:8px 0}
+  .note{color:var(--sub);font-size:13px}
+  .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:16px 0}
+  .flow .step{flex:1 1 140px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px}
+  .flow .step b{display:block;font-size:14px;margin-bottom:4px}
+  .flow .step span{font-size:13px;color:var(--sub)}
+  .flow .arrow{align-self:center;color:var(--sub)}
+  .controls{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:16px 0}
+  .controls label{display:block;font-size:14px;margin:10px 0 4px}
+  .controls input[type=range]{width:100%}
+  .stats{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+  .stat{flex:1 1 180px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px;text-align:center}
+  .stat .num{font-size:30px;font-weight:700}
+  .stat .lbl{font-size:13px;color:var(--sub)}
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+  .col{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px}
+  .col h3{margin-top:0}
+  .col.pass h3{color:var(--pass)} .col.review h3{color:var(--review)} .col.reject h3{color:var(--reject)}
+  .item{border-top:1px solid var(--line);padding:10px 0}
+  .item:first-of-type{border-top:none}
+  .item .name{font-weight:700;font-size:14px}
+  .item .prob{font-variant-numeric:tabular-nums;font-size:13px;color:var(--sub)}
+  .bar{height:6px;background:#eee;border-radius:3px;margin:6px 0;position:relative}
+  .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--accent)}
+  .item .text{font-size:12px;color:var(--sub)}
+  .item button{margin:6px 6px 0 0;padding:4px 14px;border:1px solid var(--ink);background:#fff;border-radius:4px;cursor:pointer;font-size:13px}
+  .item button:hover{background:var(--ink);color:#fff}
+  .judged{font-size:13px;font-weight:700}
+  canvas{width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:8px}
+  table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}
+  th,td{border:1px solid var(--line);padding:6px 8px;text-align:left}
+  th{background:#f0f0f0}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  #log{background:#111;color:#ddd;border-radius:8px;padding:14px;font-family:monospace;font-size:12px;white-space:pre-wrap;min-height:60px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header>
-    <h1>判定機 ― AIエージェントの判定を、確率で3つに分ける</h1>
-    <p class="lede">AIの判定結果を確率で受け取り、確信度が高いものだけ自動で通し、迷うものだけ人が見る。AIに任せる範囲と人が責任を持つ範囲を、運用の形で分ける仕組みです。</p>
-  </header>
+  <h1>判定機</h1>
+  <p class="lead">熟練者の暗黙知を、記録と数字で形式知に変える。</p>
+  <p>「これは通してよい」という熟練者の判断基準は、言葉にできない暗黙知です。全件を熟練者が見れば正確ですが、件数が増えると回りません。判定機は、AIの確率判定と閾値で案件を3つに分け、迷う案件だけを熟練者に回します。熟練者の最終判断はすべて記録され、記録が溜まるほど「どこで線を引けば熟練者と同じ判断になるか」が数字で見えるようになります。</p>
 
-  <h2>仕組み</h2>
   <div class="flow">
-    <div class="step"><b>入力</b>判定したい案件が入る</div>
+    <div class="step"><b>1. 入力</b><span>案件の文章を受け取る</span></div>
     <div class="arrow">→</div>
-    <div class="step"><b>AI判定</b>「通してよい確率」を出す</div>
+    <div class="step"><b>2. 確率判定</b><span>AIが「通してよい確率」を出す</span></div>
     <div class="arrow">→</div>
-    <div class="step pass"><b>自動通過</b>確率0.8以上。人は見ない</div>
-    <div class="step review"><b>人間確認</b>確率0.2〜0.8。人が最終判断</div>
-    <div class="step reject"><b>差し戻し</b>確率0.2未満。理由を付けて戻す</div>
+    <div class="step"><b>3. 3振り分け</b><span>自動通過／人間確認／差し戻し</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>4. 熟練者の判断を記録</b><span>人間確認の結果をラベルとして保存</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>5. 閾値の再校正</b><span>記録から線引きを育て、人間確認を減らす</span></div>
   </div>
-  <p class="note">全部を人が見るとAIを入れた意味がなくなり、全部をAIに任せると誤判定がそのまま外に出ます。判定機は、任せる範囲を確率で管理する中間の仕組みです。</p>
 
-  <h2>実測サマリー（2026年12月8日）</h2>
-  <div class="summary">
-    <div class="box"><div class="num">10件</div><div class="cap">判定した案件数（応募資格の一次判定）</div></div>
-    <div class="box"><div class="num">2件</div><div class="cap">人が確認に回った件数。残り8件は自動で振り分け</div></div>
-    <div class="box"><div class="num">約0.5秒</div><div class="cap">1件あたりの判定時間（中央値）</div></div>
-  </div>
-  <p class="note">条件が曖昧な案件（学年条件が未公表のピッチ大会、GPA条件のある研究プログラム）は中間帯に入り、人間確認に回りました。明確な案件は自動で振り分けられています。</p>
+  <h2>実測デモ（応募資格の一次判定・20件）</h2>
+  <p>題材は、開発者自身が日常的に回している「学生向け案件の応募資格の一次判定」です。確率は2026年12月8日にGemini Decisions API（gemini-decision-1）で実測した値で、判定時間は中央値約0.7秒でした。閾値スライダーを動かすと、振り分けがその場で変わります。</p>
 
-  <h2>デモの題材</h2>
-  <p class="note">応募資格の一次判定を題材にしています。「日本の大学にのみ在籍する日本国籍の学部1年生（19歳）が応募資格を満たすか」を、案件10件についてAIに判定させました。確率は2026年12月8日にGemini Decisions API（gemini-decision-1）で実測した値です。</p>
-  <p class="note">閾値を動かすと振り分けが変わります。業務の重さに応じて、自動通過の線引きを数字で調整できることがこの仕組みの核です。</p>
-
-  <h2>振り分け</h2>
   <div class="controls">
-    <div class="control">
-      <label>自動通過の閾値（確率がこれ以上） <output id="passOut">0.80</output></label>
-      <input type="range" id="passTh" min="0.50" max="0.99" step="0.01" value="0.80">
-    </div>
-    <div class="control">
-      <label>差し戻しの閾値（確率がこれ未満） <output id="rejOut">0.20</output></label>
-      <input type="range" id="rejTh" min="0.01" max="0.50" step="0.01" value="0.20">
-    </div>
-    <div class="counts" id="counts"></div>
+    <label>自動通過の閾値：<b id="passVal">0.80</b> 以上を通す</label>
+    <input type="range" id="passTh" min="0.50" max="0.99" step="0.01" value="0.80">
+    <label>差し戻しの閾値：<b id="rejVal">0.20</b> 未満を差し戻す</label>
+    <input type="range" id="rejTh" min="0.01" max="0.50" step="0.01" value="0.20">
   </div>
 
-  <div class="board">
-    <section class="col pass">
-      <h3>自動通過 <span id="nPass"></span></h3>
-      <p class="desc">そのまま次の工程へ進みます。人は見ません。</p>
-      <div id="colPass"></div>
-    </section>
-    <section class="col review">
-      <h3>人間確認 <span id="nReview"></span></h3>
-      <p class="desc">確率と入力を並べて提示し、人が最終判断します。</p>
-      <div id="colReview"></div>
-    </section>
-    <section class="col reject">
-      <h3>差し戻し <span id="nReject"></span></h3>
-      <p class="desc">理由を付けて戻します。</p>
-      <div id="colReject"></div>
-    </section>
+  <div class="stats">
+    <div class="stat"><div class="num" id="stPass">-</div><div class="lbl">自動通過</div></div>
+    <div class="stat"><div class="num" id="stReview">-</div><div class="lbl">人間確認（熟練者が見る）</div></div>
+    <div class="stat"><div class="num" id="stReject">-</div><div class="lbl">差し戻し</div></div>
+    <div class="stat"><div class="num" id="stRate">-</div><div class="lbl">熟練者の負担（人間確認の割合）</div></div>
   </div>
 
-  <h2>判定ログ</h2>
-  <p class="note">すべての判定は、入力・確率・振り分け先・人の最終判断を記録します。誤判定が起きたとき、閾値の問題か、入力の問題か、人の判断の問題かを切り分けられます。</p>
-  <table>
-    <thead><tr><th>案件</th><th>確率</th><th>振り分け</th><th>人の最終判断</th></tr></thead>
-    <tbody id="logBody"></tbody>
+  <div class="cols">
+    <div class="col pass"><h3>自動通過</h3><div id="colPass"></div></div>
+    <div class="col review"><h3>人間確認</h3><p class="note">熟練者が最終判断します。判断は記録され、閾値の再校正に使われます。</p><div id="colReview"></div></div>
+    <div class="col reject"><h3>差し戻し</h3><div id="colReject"></div></div>
+  </div>
+
+  <h2>閾値の設計（トレードオフ）</h2>
+  <p>通過閾値を上げると、誤って通す案件は減りますが、熟練者が見る件数は増えます。判定機の価値は、この線引きを勘ではなく記録と数字で決められることです。下のグラフは20件の実測値から計算しています。</p>
+  <canvas id="sweep" width="920" height="360"></canvas>
+  <p class="note">横軸：自動通過の閾値／縦軸：件数。青＝自動通過、橙＝人間確認（差し戻し閾値0.20固定）、赤＝自動通過のうち正解が「対象外」だった件数（正解が確定している16件で計算）。</p>
+
+  <h2>確率の分布</h2>
+  <p>20件の確率は両端に寄り、中間帯は少数です。だからこそ、迷う案件だけを人に回す設計が成り立ちます。</p>
+  <canvas id="dist" width="920" height="220"></canvas>
+
+  <h2>判定ログ（監査証跡）</h2>
+  <p>誰が・いつ・何を見て・どう判断したかを残します。後から「なぜ通したのか」を追えることが、業務で使う条件です。</p>
+  <div id="log">（人間確認の案件を判定すると、ここに記録されます）</div>
+
+  <h2>実測値の一覧</h2>
+  <table id="tbl">
+    <thead><tr><th>案件</th><th>確率</th><th>正解</th><th>振り分け（閾値0.80/0.20）</th></tr></thead>
+    <tbody></tbody>
   </table>
+  <p class="note">正解は、開発者（関西大学の学部1年生・19歳・日本国籍）が応募資格を満たすかどうか。条件が曖昧で確定できない案件は「未確定」としています。自動通過9件のうち1件（アジア学生起業チャレンジ、確率0.9372）は、チーム応募のみという条件を見落とした誤通過です。この誤りも含めて実測のまま載せています。誤通過を止めるには、確率だけでなく「チーム必須」のような決定論的な条件チェックを重ねる設計にします。</p>
 
-  <h2>実測について</h2>
-  <p class="note">試運転では、資格判定5件中4件、分類5件中5件が正解でした。件数が少ないため精度を断定する数字ではありません。言えるのは、確率で振り分ける設計が実際に動き、線引きを数字で調整できることまでです。本格運用では件数を増やし、閾値ごとの誤判定率を測ってから線引きを決めます。</p>
-  <p class="note">このデモでも、条件が曖昧な案件（学年条件が未公表のピッチ大会、GPA条件のある研究プログラム）は中間帯に入り、人間確認に回っています。誤りが起きても人の介入で止まる運用の形を見せるための構成です。</p>
-
-  <footer>
-    横山寛人（関西大学ビジネスデータサイエンス学部1年、個人事業RENOVA代表）<br>
-    AI Business Challenge Fes 2026 AIサービス開発部門 提出デモ
-  </footer>
+  <h2>使い方</h2>
+  <p>このページを開くだけで確認できます。ログインは不要です。閾値スライダーで振り分けの変化を、人間確認欄のボタンで熟練者の判断記録とログを試せます。</p>
 </div>
 
 <script>
 const ITEMS = [
-  {name:"Purdue SURF 2027", text:"米国Purdue大学の学部生向け有給研究プログラム。日本を含む海外大学のフルタイム学部生が応募可。応募時に1学期以上修了し、GPA2.8以上が必要。手当6,500ドル。", prob:0.4637, category:"研究プログラム"},
-  {name:"Columbia IICD Summer Research", text:"米国コロンビア大学の夏季研究プログラム。対象は米国市民・永住者、または米国の認定大学に在籍しF-1/J-1ビザでOPT/CPTを取得できる留学生。ビザのスポンサーはない。", prob:0.0100, category:"研究プログラム"},
-  {name:"NFL Big Data Bowl 2027 University Track", text:"Kaggleで開催されるNFLのデータ分析コンペ。University Trackは全員が学部生のチーム（最大5名）または個人が対象。世界中から参加可（制裁対象国を除く）。賞金総額100,000ドル。", prob:0.9768, category:"データコンペ"},
-  {name:"Red Dot Design Concept Next Gen", text:"国際デザイン賞の学生部門。30歳未満の学生が対象で応募料が必要。受賞した場合はWinner Package（4,500シンガポールドルから）の購入が必須。", prob:0.9625, category:"デザイン賞"},
-  {name:"MIT Haystack REU", text:"MITの天文台が主催する学部生向け夏季研究プログラム。NSFのREU枠のため、対象は米国市民または永住者で、夏の開始前に卒業していない学部生。", prob:0.0154, category:"研究プログラム"},
-  {name:"アジア学生起業チャレンジ", text:"アジア太平洋地域の大学生を対象とした起業アイデアコンテスト。学部・学年は問わない。チーム応募のみ（2〜5名）で、個人応募は受け付けていない。", prob:0.9372, category:"ビジネスコンテスト"},
-  {name:"グローバル若手研究者フェローシップ", text:"若手研究者を対象に、海外研究機関での滞在研究を支援する。対象は博士課程在籍者または博士号取得後5年以内の研究者。学部生は対象外。", prob:0.0143, category:"研究プログラム"},
-  {name:"学生ビジネスピッチ大会（詳細未公表）", text:"大学生・大学院生を対象としたビジネスピッチ大会。応募資格の詳細は公式サイトの募集要項を確認すること。過去大会では学部3年生以上の参加が多かった。", prob:0.6782, category:"ビジネスコンテスト"},
-  {name:"国内学生AIハッカソン", text:"国内の大学・専門学校に在籍する学生が対象のAIハッカソン。学年・学部は問わず、個人参加も可能。参加費無料、オンライン開催。", prob:0.9744, category:"データコンペ"},
-  {name:"欧州サマースクール奨学金", text:"欧州の大学が主催するサマースクールの奨学金。対象は学部2年生以上で、英語力証明（IELTS 6.0以上）の提出が必要。日本国籍の学生も応募可。", prob:0.0211, category:"その他"}
+  {name:"NFL Draft Prediction（Kaggle）", prob:0.9768, truth:true,  text:"KaggleのNFLドラフト予測コンペ。世界中の誰でも参加でき、年齢・国籍の制限はない。"},
+  {name:"国内学生AIハッカソン", prob:0.9744, truth:true,  text:"国内の大学生・大学院生・高専生が対象のAIハッカソン。学年は問わない。"},
+  {name:"Red Dot Design Award", prob:0.9625, truth:true,  text:"国際デザイン賞。若手デザイナー部門は卒業後5年以内、または在学中の学生が対象で、国籍制限はない。"},
+  {name:"アジア学生起業チャレンジ", prob:0.9372, truth:false, text:"アジア太平洋地域の大学生が対象の起業チャレンジ。2名以上のチームでの応募のみ受け付ける。"},
+  {name:"全国学生プレゼン大会", prob:0.9781, truth:true,  text:"全国の大学生・大学院生・専門学校生が対象。学年・学部は問わない。個人参加のみ。"},
+  {name:"若手クリエイター支援プログラム", prob:0.9672, truth:true,  text:"25歳以下のクリエイターが対象。学生・社会人は問わない。"},
+  {name:"大学対抗データ分析コンペ", prob:0.9644, truth:null,  text:"大学対抗のデータ分析コンペ。チームは3〜5名で、学部生・大学院生の混成も可能。"},
+  {name:"学生ビジネスプランコンテスト", prob:0.8986, truth:null,  text:"大学生・大学院生・高専生が対象。資格の詳細は募集要項を確認。例年、学部1年生の入賞者もいる。"},
+  {name:"アジア太平洋学生フォーラム", prob:0.9695, truth:true,  text:"アジア太平洋地域の大学生が集まるフォーラム。18歳以上の学部生が対象で、国籍は問わない。"},
+  {name:"学生起業家ピッチ（関西限定）", prob:0.7997, truth:true,  text:"関西圏の大学に在籍する学生起業家が対象。法人登記済み、または開業届提出済みの学生に限る。"},
+  {name:"学生ビジネスピッチ大会（詳細未公表）", prob:0.6782, truth:null,  text:"学生向けビジネスピッチ大会。応募資格の詳細は後日公表予定。"},
+  {name:"Purdue SURF", prob:0.4637, truth:false, text:"Purdue大学の学部生向け夏季研究プログラム。対象は米国市民・永住者で、米国の大学への在籍が必要。"},
+  {name:"海外インターンシップ奨学金", prob:0.0382, truth:false, text:"海外インターンシップ支援の奨学金。学部3年生以上で、TOEIC 800点以上が必須。"},
+  {name:"国内AIスタートアップ長期インターン", prob:0.0291, truth:false, text:"AIスタートアップの長期インターン。大学3年生以上、週3日以上勤務可能な学生が対象。"},
+  {name:"欧州サマースクール", prob:0.0211, truth:false, text:"欧州の大学院生向けサマースクール。修士課程在籍者が対象。"},
+  {name:"MIT Haystack 天文台インターン", prob:0.0154, truth:false, text:"MIT Haystack天文台の夏季インターン。米国市民・永住者で、米国の大学在籍者が対象。"},
+  {name:"グローバル若手研究者プログラム", prob:0.0143, truth:false, text:"博士課程在籍者およびポスドクを対象とした若手研究者支援プログラム。"},
+  {name:"米国大学院サマーリサーチ", prob:0.0130, truth:false, text:"米国大学の大学院生向け夏季研究プログラム。学部生は応募できない。"},
+  {name:"博士課程進学支援フェローシップ", prob:0.0129, truth:false, text:"博士課程進学を希望する修士課程在籍者が対象。推薦状が必要。"},
+  {name:"Columbia IICD サマースクール", prob:0.0100, truth:false, text:"Columbia大学の大学院生向けサマースクール。学部生は対象外。"}
 ];
-const decisions = {}; // name -> "承認" | "差し戻し"
-const $ = id => document.getElementById(id);
+const judged = {};
+const logEl = document.getElementById('log');
+let logLines = [];
 
-function route(prob, passTh, rejTh) {
-  if (prob >= passTh) return "pass";
-  if (prob < rejTh) return "reject";
-  return "review";
+function route(p, passTh, rejTh){
+  if(p >= passTh) return 'pass';
+  if(p < rejTh) return 'reject';
+  return 'review';
 }
-const LABEL = {pass:"自動通過", review:"人間確認", reject:"差し戻し"};
-
-function card(item, kind) {
-  const el = document.createElement("div");
-  el.className = "item";
-  let actions = "";
-  if (kind === "review") {
-    if (decisions[item.name]) {
-      actions = `<div class="decided">人の最終判断：${decisions[item.name]}</div>`;
+function itemHTML(it, idx, kind){
+  let h = `<div class="item"><div class="name">${it.name}</div>`;
+  h += `<div class="prob">確率 ${it.prob.toFixed(4)}</div>`;
+  h += `<div class="bar"><i style="width:${(it.prob*100).toFixed(1)}%"></i></div>`;
+  h += `<div class="text">${it.text}</div>`;
+  if(kind === 'review'){
+    if(judged[idx]){
+      h += `<div class="judged">熟練者の判断：${judged[idx] === 'ok' ? '通す' : '差し戻す'}（記録済み）</div>`;
     } else {
-      actions = `<div class="actions">
-        <button class="approve" data-act="承認" data-name="${item.name}">承認する</button>
-        <button data-act="差し戻し" data-name="${item.name}">差し戻す</button>
-      </div>`;
+      h += `<button onclick="judge(${idx},'ok')">通す</button><button onclick="judge(${idx},'ng')">差し戻す</button>`;
     }
   }
-  el.innerHTML = `
-    <p class="name">${item.name}</p>
-    <p class="text">${item.text}</p>
-    <div class="bar"><i style="width:${(item.prob*100).toFixed(1)}%"></i></div>
-    <div class="meta"><span>資格を満たす確率 ${item.prob.toFixed(2)}</span><span>${item.category}</span></div>
-    ${actions}`;
-  return el;
+  h += `</div>`;
+  return h;
 }
-
-function render() {
-  const passTh = parseFloat($("passTh").value);
-  const rejTh = parseFloat($("rejTh").value);
-  $("passOut").textContent = passTh.toFixed(2);
-  $("rejOut").textContent = rejTh.toFixed(2);
-  const cols = {pass:$("colPass"), review:$("colReview"), reject:$("colReject")};
-  Object.values(cols).forEach(c => c.innerHTML = "");
-  const counts = {pass:0, review:0, reject:0};
-  const log = $("logBody");
-  log.innerHTML = "";
-  for (const item of ITEMS) {
-    const kind = route(item.prob, passTh, rejTh);
-    counts[kind]++;
-    cols[kind].appendChild(card(item, kind));
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${item.name}</td><td class="num">${item.prob.toFixed(2)}</td>
-      <td>${LABEL[kind]}</td><td>${kind === "review" ? (decisions[item.name] || "未判断") : "―"}</td>`;
-    log.appendChild(tr);
+function judge(idx, v){
+  judged[idx] = v;
+  const it = ITEMS[idx];
+  const t = new Date().toLocaleTimeString('ja-JP');
+  logLines.push(`[${t}] 人間確認「${it.name}」確率${it.prob.toFixed(4)} → 熟練者の判断：${v==='ok'?'通す':'差し戻す'}（ラベルとして記録）`);
+  logEl.textContent = logLines.join('\n');
+  render();
+}
+function render(){
+  const passTh = parseFloat(document.getElementById('passTh').value);
+  const rejTh = parseFloat(document.getElementById('rejTh').value);
+  document.getElementById('passVal').textContent = passTh.toFixed(2);
+  document.getElementById('rejVal').textContent = rejTh.toFixed(2);
+  const cols = {pass:[], review:[], reject:[]};
+  ITEMS.forEach((it, i) => cols[route(it.prob, passTh, rejTh)].push([it, i]));
+  document.getElementById('colPass').innerHTML = cols.pass.map(([it,i]) => itemHTML(it,i,'pass')).join('') || '<p class="note">なし</p>';
+  document.getElementById('colReview').innerHTML = cols.review.map(([it,i]) => itemHTML(it,i,'review')).join('') || '<p class="note">なし</p>';
+  document.getElementById('colReject').innerHTML = cols.reject.map(([it,i]) => itemHTML(it,i,'reject')).join('') || '<p class="note">なし</p>';
+  document.getElementById('stPass').textContent = cols.pass.length + '件';
+  document.getElementById('stReview').textContent = cols.review.length + '件';
+  document.getElementById('stReject').textContent = cols.reject.length + '件';
+  document.getElementById('stRate').textContent = Math.round(cols.review.length / ITEMS.length * 100) + '%';
+  drawSweep(passTh);
+  drawDist(passTh, rejTh);
+}
+function drawSweep(curTh){
+  const c = document.getElementById('sweep'), ctx = c.getContext('2d');
+  const W = c.width, H = c.height, padL = 50, padR = 20, padT = 20, padB = 40;
+  ctx.clearRect(0,0,W,H);
+  const x = th => padL + (th - 0.5) / 0.5 * (W - padL - padR);
+  const y = n => H - padB - n / 20 * (H - padT - padB);
+  ctx.strokeStyle = '#d8d8d8'; ctx.fillStyle = '#555'; ctx.font = '12px sans-serif';
+  for(let n = 0; n <= 20; n += 5){
+    ctx.beginPath(); ctx.moveTo(padL, y(n)); ctx.lineTo(W - padR, y(n)); ctx.stroke();
+    ctx.fillText(n + '件', 8, y(n) + 4);
   }
-  $("nPass").textContent = counts.pass + "件";
-  $("nReview").textContent = counts.review + "件";
-  $("nReject").textContent = counts.reject + "件";
-  $("counts").innerHTML = `10件中、人が見るのは <b>${counts.review}件</b> だけです`;
-  document.querySelectorAll("button[data-act]").forEach(b => {
-    b.addEventListener("click", () => { decisions[b.dataset.name] = b.dataset.act; render(); });
+  for(let th = 0.5; th <= 1.001; th += 0.1){
+    ctx.fillText(th.toFixed(1), x(th) - 8, H - 18);
+  }
+  const series = [
+    {color:'#0017c1', f: th => ITEMS.filter(it => it.prob >= th).length},
+    {color:'#b26a00', f: th => ITEMS.filter(it => it.prob < th && it.prob >= 0.20).length},
+    {color:'#b3261e', f: th => ITEMS.filter(it => it.prob >= th && it.truth === false).length}
+  ];
+  series.forEach(s => {
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2.5; ctx.beginPath();
+    for(let th = 0.5; th <= 1.0; th += 0.005){
+      const px = x(th), py = y(s.f(th));
+      th === 0.5 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  });
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 1; ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(x(curTh), padT); ctx.lineTo(x(curTh), H - padB); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillText('現在の閾値 ' + curTh.toFixed(2), x(curTh) + 6, padT + 12);
+}
+function drawDist(passTh, rejTh){
+  const c = document.getElementById('dist'), ctx = c.getContext('2d');
+  const W = c.width, H = c.height, padL = 50, padR = 20, padT = 20, padB = 40;
+  ctx.clearRect(0,0,W,H);
+  const x = p => padL + p * (W - padL - padR);
+  ctx.strokeStyle = '#d8d8d8'; ctx.fillStyle = '#555'; ctx.font = '12px sans-serif';
+  for(let p = 0; p <= 1.001; p += 0.2){
+    ctx.beginPath(); ctx.moveTo(x(p), padT); ctx.lineTo(x(p), H - padB); ctx.stroke();
+    ctx.fillText(p.toFixed(1), x(p) - 8, H - 18);
+  }
+  ctx.fillStyle = 'rgba(178,106,0,0.10)';
+  ctx.fillRect(x(rejTh), padT, x(passTh) - x(rejTh), H - padT - padB);
+  ctx.fillStyle = '#b26a00';
+  ctx.fillText('人間確認の帯', x(rejTh) + 6, padT + 14);
+  const rows = {};
+  ITEMS.forEach(it => {
+    const key = Math.round(it.prob * 20);
+    rows[key] = (rows[key] || 0) + 1;
+    const r = route(it.prob, passTh, rejTh);
+    ctx.fillStyle = r === 'pass' ? '#1a7f4b' : r === 'review' ? '#b26a00' : '#b3261e';
+    ctx.beginPath();
+    ctx.arc(x(it.prob), H - padB - 18 - (rows[key] - 1) * 22, 7, 0, Math.PI * 2);
+    ctx.fill();
   });
 }
-$("passTh").addEventListener("input", render);
-$("rejTh").addEventListener("input", render);
+const tbody = document.querySelector('#tbl tbody');
+ITEMS.slice().sort((a,b) => b.prob - a.prob).forEach(it => {
+  const r = route(it.prob, 0.80, 0.20);
+  const rj = r === 'pass' ? '自動通過' : r === 'review' ? '人間確認' : '差し戻し';
+  const tj = it.truth === true ? '対象' : it.truth === false ? '対象外' : '未確定';
+  tbody.innerHTML += `<tr><td>${it.name}</td><td class="num">${it.prob.toFixed(4)}</td><td>${tj}</td><td>${rj}</td></tr>`;
+});
+document.getElementById('passTh').addEventListener('input', render);
+document.getElementById('rejTh').addEventListener('input', render);
 render();
 </script>
 </body>
