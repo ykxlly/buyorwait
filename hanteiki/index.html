@@ -78,6 +78,7 @@
     <input type="range" id="passTh" min="0.50" max="0.99" step="0.01" value="0.80">
     <label>差し戻しの閾値：<b id="rejVal">0.20</b> 未満を差し戻す</label>
     <input type="range" id="rejTh" min="0.01" max="0.50" step="0.01" value="0.20">
+    <label style="margin-top:14px"><input type="checkbox" id="condCheck"> 決定論的な条件チェックを重ねる（「チーム必須」などの条件に触れた案件は、確率にかかわらず人間確認へ回す）</label>
   </div>
 
   <div class="stats">
@@ -111,7 +112,7 @@
     <thead><tr><th>案件</th><th>確率</th><th>正解</th><th>振り分け（閾値0.80/0.20）</th></tr></thead>
     <tbody></tbody>
   </table>
-  <p class="note">正解は、開発者（関西大学の学部1年生・19歳・日本国籍）が応募資格を満たすかどうか。条件が曖昧で確定できない案件は「未確定」としています。自動通過9件のうち1件（アジア学生起業チャレンジ、確率0.9372）は、チーム応募のみという条件を見落とした誤通過です。この誤りも含めて実測のまま載せています。誤通過を止めるには、確率だけでなく「チーム必須」のような決定論的な条件チェックを重ねる設計にします。</p>
+  <p class="note">正解は、開発者（関西大学の学部1年生・19歳・日本国籍）が応募資格を満たすかどうか。条件が曖昧で確定できない案件は「未確定」としています。自動通過9件のうち1件（アジア学生起業チャレンジ、確率0.9372）は、チーム応募のみという条件を見落とした誤通過です。この誤りも含めて実測のまま載せています。上の「決定論的な条件チェックを重ねる」を入れると、「チーム必須」の条件に触れた2件が確率にかかわらず人間確認へ回り、誤通過は0件になります（人間確認は3件から5件に増えます）。確率の線引きと、ぶれてはいけない条件の固定を分けるのが、業務で使うときの設計です。</p>
 
   <h2>使い方</h2>
   <p>このページを開くだけで確認できます。ログインは不要です。閾値スライダーで振り分けの変化を、人間確認欄のボタンで熟練者の判断記録とログを試せます。</p>
@@ -122,10 +123,10 @@ const ITEMS = [
   {name:"NFL Draft Prediction（Kaggle）", prob:0.9768, truth:true,  text:"KaggleのNFLドラフト予測コンペ。世界中の誰でも参加でき、年齢・国籍の制限はない。"},
   {name:"国内学生AIハッカソン", prob:0.9744, truth:true,  text:"国内の大学生・大学院生・高専生が対象のAIハッカソン。学年は問わない。"},
   {name:"Red Dot Design Award", prob:0.9625, truth:true,  text:"国際デザイン賞。若手デザイナー部門は卒業後5年以内、または在学中の学生が対象で、国籍制限はない。"},
-  {name:"アジア学生起業チャレンジ", prob:0.9372, truth:false, text:"アジア太平洋地域の大学生が対象の起業チャレンジ。2名以上のチームでの応募のみ受け付ける。"},
+  {name:"アジア学生起業チャレンジ", prob:0.9372, truth:false, flag:"チーム必須", text:"アジア太平洋地域の大学生が対象の起業チャレンジ。2名以上のチームでの応募のみ受け付ける。"},
   {name:"全国学生プレゼン大会", prob:0.9781, truth:true,  text:"全国の大学生・大学院生・専門学校生が対象。学年・学部は問わない。個人参加のみ。"},
   {name:"若手クリエイター支援プログラム", prob:0.9672, truth:true,  text:"25歳以下のクリエイターが対象。学生・社会人は問わない。"},
-  {name:"大学対抗データ分析コンペ", prob:0.9644, truth:null,  text:"大学対抗のデータ分析コンペ。チームは3〜5名で、学部生・大学院生の混成も可能。"},
+  {name:"大学対抗データ分析コンペ", prob:0.9644, truth:null, flag:"チーム必須", text:"大学対抗のデータ分析コンペ。チームは3〜5名で、学部生・大学院生の混成も可能。"},
   {name:"学生ビジネスプランコンテスト", prob:0.8986, truth:null,  text:"大学生・大学院生・高専生が対象。資格の詳細は募集要項を確認。例年、学部1年生の入賞者もいる。"},
   {name:"アジア太平洋学生フォーラム", prob:0.9695, truth:true,  text:"アジア太平洋地域の大学生が集まるフォーラム。18歳以上の学部生が対象で、国籍は問わない。"},
   {name:"学生起業家ピッチ（関西限定）", prob:0.7997, truth:true,  text:"関西圏の大学に在籍する学生起業家が対象。法人登記済み、または開業届提出済みの学生に限る。"},
@@ -144,7 +145,8 @@ const judged = {};
 const logEl = document.getElementById('log');
 let logLines = [];
 
-function route(p, passTh, rejTh){
+function route(p, passTh, rejTh, it){
+  if(it && it.flag && document.getElementById('condCheck').checked) return 'review';
   if(p >= passTh) return 'pass';
   if(p < rejTh) return 'reject';
   return 'review';
@@ -154,6 +156,7 @@ function itemHTML(it, idx, kind){
   h += `<div class="prob">確率 ${it.prob.toFixed(4)}</div>`;
   h += `<div class="bar"><i style="width:${(it.prob*100).toFixed(1)}%"></i></div>`;
   h += `<div class="text">${it.text}</div>`;
+  if(it.flag) h += `<div class="text">条件チェック対象：${it.flag}</div>`;
   if(kind === 'review'){
     if(judged[idx]){
       h += `<div class="judged">熟練者の判断：${judged[idx] === 'ok' ? '通す' : '差し戻す'}（記録済み）</div>`;
@@ -178,7 +181,7 @@ function render(){
   document.getElementById('passVal').textContent = passTh.toFixed(2);
   document.getElementById('rejVal').textContent = rejTh.toFixed(2);
   const cols = {pass:[], review:[], reject:[]};
-  ITEMS.forEach((it, i) => cols[route(it.prob, passTh, rejTh)].push([it, i]));
+  ITEMS.forEach((it, i) => cols[route(it.prob, passTh, rejTh, it)].push([it, i]));
   document.getElementById('colPass').innerHTML = cols.pass.map(([it,i]) => itemHTML(it,i,'pass')).join('') || '<p class="note">なし</p>';
   document.getElementById('colReview').innerHTML = cols.review.map(([it,i]) => itemHTML(it,i,'review')).join('') || '<p class="note">なし</p>';
   document.getElementById('colReject').innerHTML = cols.reject.map(([it,i]) => itemHTML(it,i,'reject')).join('') || '<p class="note">なし</p>';
@@ -240,7 +243,7 @@ function drawDist(passTh, rejTh){
   ITEMS.forEach(it => {
     const key = Math.round(it.prob * 20);
     rows[key] = (rows[key] || 0) + 1;
-    const r = route(it.prob, passTh, rejTh);
+    const r = route(it.prob, passTh, rejTh, it);
     ctx.fillStyle = r === 'pass' ? '#1a7f4b' : r === 'review' ? '#b26a00' : '#b3261e';
     ctx.beginPath();
     ctx.arc(x(it.prob), H - padB - 18 - (rows[key] - 1) * 22, 7, 0, Math.PI * 2);
@@ -256,6 +259,7 @@ ITEMS.slice().sort((a,b) => b.prob - a.prob).forEach(it => {
 });
 document.getElementById('passTh').addEventListener('input', render);
 document.getElementById('rejTh').addEventListener('input', render);
+document.getElementById('condCheck').addEventListener('change', render);
 render();
 </script>
 </body>
