@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShadeRoute — Plant the next 100 trees where they cool the most people</title>
+<meta name="description" content="ShadeRoute scores every street segment in a Suita, Osaka neighborhood by measured surface temperature, satellite greenness and a pedestrian proxy, then ranks the next 100 planting spots with evidence.">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+:root{
+  --ink:#1c2420; --mut:#5b665f; --faint:#8a958d; --line:#d9ddd8; --line2:#e8ebe7;
+  --paper:#f7f7f5; --card:#fff; --grn:#245c43; --grn-bg:#edf3ef;
+  --red:#a63a26; --amber:#8a5d10; --amber-bg:#faf3e2;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--grn);outline-offset:1px}
+.num,.stat b,.score,#timeLabel,.rank,.bar-row .v{font-variant-numeric:tabular-nums}
+
+/* Header */
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.hrow{display:flex;align-items:center;gap:16px;max-width:1520px;margin:auto;padding:12px 20px 10px}
+.brand{min-width:0}
+h1{font-size:19px;font-weight:650;letter-spacing:-.01em;margin:0;line-height:1.2}
+h1 span{color:var(--grn)}
+.tag{color:var(--mut);font-size:12.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hnav{margin-left:auto;display:flex;align-items:center;gap:14px;flex:none}
+.hnav a{color:var(--mut);font-size:12.5px;text-decoration:none;border-bottom:1px solid var(--line);padding-bottom:1px}
+.hnav a:hover{color:var(--ink);border-color:var(--ink)}
+.lang{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.lang button{border:0;background:#fff;padding:4px 11px;cursor:pointer;font-size:12.5px;color:var(--mut)}
+.lang button+button{border-left:1px solid var(--line)}
+.lang button.on{background:var(--ink);color:#fff}
+
+/* Key figures: one ruled strip, not cards */
+.stats{display:flex;max-width:1520px;margin:auto;padding:0 20px;border-top:1px solid var(--line2);overflow-x:auto}
+.stat{flex:1;padding:8px 18px 9px 0;margin-right:18px;border-right:1px solid var(--line2);white-space:nowrap}
+.stat:last-child{border-right:0}
+.stat b{display:block;font-size:16px;font-weight:650;line-height:1.25}
+.stat small{color:var(--mut);font-size:11px;letter-spacing:.02em}
+
+/* Layout */
+main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 404px;max-width:1520px;margin:auto;
+  height:calc(100vh - 118px);min-height:540px;background:var(--card)}
+#mapwrap{position:relative;min-width:0}
+#map{position:absolute;inset:0;background:#eef0ec}
+.leaflet-container{font:inherit}
+.leaflet-control-attribution{font-size:10px;color:var(--faint)}
+.leaflet-bar{border:1px solid var(--line)!important;border-radius:4px!important;box-shadow:none!important}
+.leaflet-bar a{color:var(--ink)}
+
+/* Map panels */
+.panel{position:absolute;z-index:800;background:var(--card);border:1px solid var(--line);
+  border-radius:4px;box-shadow:0 1px 5px rgba(28,36,32,.14);font-size:13px}
+.controls{left:14px;top:14px;width:248px}
+.controls summary{list-style:none;cursor:pointer;padding:10px 14px 8px;font-size:11px;font-weight:650;
+  letter-spacing:.09em;text-transform:uppercase;color:var(--mut);display:flex;justify-content:space-between;align-items:center}
+.controls summary::-webkit-details-marker{display:none}
+.controls summary::after{content:"–";font-size:14px;color:var(--faint)}
+.controls:not([open]) summary::after{content:"+"}
+.controls .body{padding:0 14px 12px}
+.controls h3{margin:12px 0 6px;font-size:11px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--mut)}
+.controls h3:first-child{margin-top:2px}
+.controls select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:#fff;font-size:13px}
+.controls label{display:flex;gap:8px;align-items:flex-start;margin:7px 0;cursor:pointer;line-height:1.35}
+.controls input[type=checkbox]{margin:2px 0 0;accent-color:var(--grn);flex:none}
+.legend{margin-top:8px}
+.legend .bar{height:8px;border:1px solid rgba(28,36,32,.18);
+  background:linear-gradient(90deg,#2c7fb8,#41b6c4,#a1dab4,#fecc5c,#fd8d3c,#e31a1c)}
+.legend .ends{display:flex;justify-content:space-between;color:var(--mut);font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums}
+
+/* Shadow time bar */
+.shadowbar{left:14px;bottom:26px;width:408px;max-width:calc(100% - 28px);padding:10px 14px 11px}
+.shadowbar .top{display:flex;align-items:baseline;gap:10px}
+.shadowbar h3{margin:0;white-space:nowrap;font-size:11px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--mut)}
+#timeLabel{font-size:19px;font-weight:650;line-height:1}
+#sunInfo{color:var(--mut);font-size:12px;white-space:nowrap}
+.shadowbar input[type=range]{width:100%;margin:8px 0 2px;accent-color:var(--grn)}
+.shadowbar .row{display:flex;align-items:center;gap:12px;margin-top:4px}
+.shadowbar input[type=date]{padding:3px 6px;border:1px solid var(--line);border-radius:4px;font-size:12.5px}
+.shadowbar label{display:flex;gap:6px;align-items:center;cursor:pointer;font-size:12.5px;color:var(--mut)}
+.shadowbar input[type=checkbox]{accent-color:var(--grn);margin:0}
+.ticks{display:flex;justify-content:space-between;color:var(--faint);font-size:10.5px;font-variant-numeric:tabular-nums}
+
+/* Ranking panel */
+aside{background:var(--card);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.panelhead{padding:14px 18px 10px}
+.eyebrow{font-size:11px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--grn);margin:0 0 3px}
+.panelhead h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em}
+.panelhead p{margin:5px 0 0;color:var(--mut);font-size:12.5px;line-height:1.55}
+.filters{padding:10px 18px 12px;border-top:1px solid var(--line2);border-bottom:1px solid var(--line);display:grid;gap:9px;font-size:13px}
+.filters input[type=search]{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:4px;background:#fff}
+.filters input[type=search]::placeholder{color:var(--faint)}
+.filters .row{display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+.filters label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.filters input[type=checkbox]{accent-color:var(--grn);margin:0}
+.filters select{padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:#fff;font-size:13px}
+#count{color:var(--mut);font-size:12px;margin-left:auto;font-variant-numeric:tabular-nums}
+.exports{display:flex;gap:8px;align-items:center}
+.exports .lab{font-size:11px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--faint)}
+button.act,button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:4px;
+  padding:5px 11px;cursor:pointer;font-size:12.5px}
+button.act{border-color:var(--grn);color:var(--grn);font-weight:600}
+button.act:hover,button.ghost:hover{border-color:var(--ink);color:var(--ink)}
+
+#list{overflow-y:auto;flex:1;min-height:120px}
+.item{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:11px;align-items:start;width:100%;
+  padding:11px 18px;border:0;border-bottom:1px solid var(--line2);background:#fff;cursor:pointer;text-align:left}
+.item:hover{background:#f4f6f3}
+.item.sel{background:var(--grn-bg);box-shadow:inset 3px 0 0 var(--grn)}
+.rank{width:28px;height:28px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--mut);
+  display:flex;align-items:center;justify-content:center;font-weight:650;font-size:12.5px}
+.item.sel .rank{background:var(--grn);border-color:var(--grn);color:#fff}
+.item h4{margin:1px 0 0;font-size:13.5px;font-weight:600;line-height:1.35}
+.item h4 small{color:var(--faint);font-weight:400;font-size:12px}
+.item .ev{color:var(--mut);font-size:12px;margin-top:3px;line-height:1.55;font-variant-numeric:tabular-nums}
+.score{font-weight:650;font-size:16px;text-align:right;line-height:1.2}
+.score small{display:block;color:var(--faint);font-weight:400;font-size:10px;letter-spacing:.06em;text-transform:uppercase}
+.flag{display:inline-block;color:var(--amber);background:var(--amber-bg);border-left:3px solid #d9b45c;
+  padding:1px 7px;font-size:11px;margin-top:5px}
+.empty{padding:20px 18px;color:var(--mut);font-size:13px}
+
+/* Evidence */
+#detail{position:absolute;right:418px;bottom:28px;width:376px;z-index:850;
+  border:1px solid var(--line);border-top:2px solid var(--ink);border-radius:4px;
+  box-shadow:0 2px 10px rgba(28,36,32,.16);
+  padding:13px 18px 16px;max-height:calc(100% - 56px);overflow-y:auto;display:none;background:#fff}
+#detail .dhead{display:flex;align-items:flex-start;gap:10px}
+#detail h3{margin:0;font-size:15px;font-weight:650;line-height:1.4;flex:1}
+#detail h3 small{color:var(--faint);font-weight:400;font-size:12.5px}
+#closeDetail{border:0;background:none;color:var(--faint);font-size:17px;line-height:1;cursor:pointer;padding:2px 4px}
+#closeDetail:hover{color:var(--ink)}
+#detail p{font-size:12.5px;line-height:1.65;margin:7px 0;color:#2c3630}
+.bars{margin:11px 0 4px;border-top:1px solid var(--line2)}
+.bar-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:12px;
+  padding:7px 0 8px;border-bottom:1px solid var(--line2)}
+.bar-row .lab{color:var(--mut)}
+.bar-row .v{font-weight:600;font-variant-numeric:tabular-nums}
+.track{grid-column:1/-1;height:5px;background:#e9ede9;overflow:hidden}
+.fill{height:100%}
+#detail .meta{color:var(--mut);font-size:12px;line-height:1.6;font-variant-numeric:tabular-nums}
+#detail a{color:var(--grn)}
+#detail ul{margin:5px 0;padding-left:17px;font-size:12.5px;color:#6b5510;line-height:1.6}
+#detail .checkhead{font-weight:650;font-size:12.5px;margin:10px 0 2px}
+
+/* Method */
+section.method{max-width:1020px;margin:auto;padding:44px 20px 52px}
+section.method .eyebrow{color:var(--mut)}
+section.method h2{font-size:21px;font-weight:650;margin:0 0 12px;letter-spacing:-.01em}
+section.method h3{font-size:14px;font-weight:650;margin:30px 0 8px}
+section.method p,section.method li{font-size:13.5px;line-height:1.75;color:#333f38}
+section.method ul{padding-left:19px;margin:6px 0}
+#formula{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--grn);
+  padding:12px 16px;font-size:13.5px}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13px;margin-top:16px}
+th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top;line-height:1.6}
+th{font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);
+  border-top:1px solid var(--line);border-bottom:2px solid var(--ink)}
+.tagm{font-weight:650;white-space:nowrap}
+.measured{color:var(--grn)}.proxy{color:var(--amber)}.modeled{color:#4c5a78}
+code{font-family:var(--mono);background:#eceeeb;padding:1px 5px;font-size:12.5px}
+footer{border-top:1px solid var(--line);padding:16px 20px;color:var(--mut);font-size:12px;background:#fff;line-height:1.7}
+footer .in{max-width:1020px;margin:auto}
+.numicon{background:var(--grn);color:#fff;border:1.5px solid #fff;border-radius:50%;width:23px;height:23px;
+  display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:650;
+  box-shadow:0 1px 3px rgba(28,36,32,.35);font-variant-numeric:tabular-nums}
+
+@media(max-width:900px){
+  .hrow{padding:10px 14px 8px;gap:10px}
+  .tag{white-space:normal}
+  .hnav a{display:none}
+  .stats{padding:0 14px}
+  .stat{padding-right:12px;margin-right:12px}
+  main{grid-template-columns:1fr;height:auto;min-height:0}
+  #mapwrap{height:54vh;min-height:380px}
+  .controls{left:10px;top:10px;width:min(248px,calc(100vw - 20px))}
+  .shadowbar{left:10px;right:10px;bottom:24px;width:auto}
+  aside{border-left:0;border-top:1px solid var(--line)}
+  #list{max-height:56vh;flex:none}
+  #detail{position:static;width:auto;max-height:none;border:0;border-top:2px solid var(--ink);
+    border-radius:0;box-shadow:none}
+  .stat{flex:none}
+  .shadowbar h3{white-space:normal}
+  section.method{padding:32px 14px 40px}
+  .tblwrap{overflow-x:auto}
+  table{min-width:620px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <div class="brand">
+      <h1>Shade<span>Route</span></h1>
+      <div class="tag" data-i="tag">Plant the next 100 trees where they cool the most people — Senriyama–Suita, Osaka</div>
+    </div>
+    <nav class="hnav">
+      <a href="#method" data-i="methodLink">Method and data</a>
+      <div class="lang"><button id="langEn" class="on">EN</button><button id="langJa">日本語</button></div>
+    </nav>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<main>
+  <div id="mapwrap">
+    <div id="map"></div>
+    <details class="panel controls" id="layerPanel" open>
+      <summary data-i="layers">Map layers</summary>
+      <div class="body">
+        <h3 data-i="colorby">Colour by</h3>
+        <select id="mode" aria-label="Colour streets by">
+          <option value="score">Heat-exposure score</option>
+          <option value="lst">Surface temperature (measured)</option>
+          <option value="green">Greenness NDVI (measured)</option>
+          <option value="ped">Pedestrian proxy</option>
+        </select>
+        <div class="legend"><div class="bar"></div>
+          <div class="ends"><span id="legLo">0</span><span id="legMid"></span><span id="legHi">100</span></div></div>
+        <h3 data-i="show">Show</h3>
+        <label><input type="checkbox" id="lyRec" checked> <span data-i="lyRec">Recommended 100 spots</span></label>
+        <label><input type="checkbox" id="lyTree"> <span data-i="lyTree">Mapped trees (OSM)</span></label>
+        <label><input type="checkbox" id="lyPoi"> <span data-i="lyPoi">Stations, schools, shops (proxy inputs)</span></label>
+      </div>
+    </details>
+    <div class="panel shadowbar">
+      <div class="top">
+        <h3 data-i="shadow">Building shadow (modeled)</h3>
+        <span id="timeLabel">13:00</span><span id="sunInfo"></span>
+      </div>
+      <input type="range" id="time" min="7" max="18" step="0.25" value="13" aria-label="Shadow time">
+      <div class="ticks"><span>07:00</span><span>10:00</span><span>13:00</span><span>16:00</span><span>18:00</span></div>
+      <div class="row">
+        <input type="date" id="date" value="2025-08-01" aria-label="Shadow date">
+        <label><input type="checkbox" id="lyShadow" checked> <span data-i="lyShadow">Shadow layer</span></label>
+      </div>
+    </div>
+  </div>
+
+  <aside>
+    <div class="panelhead">
+      <p class="eyebrow" data-i="listEyebrow">Ranking</p>
+      <h2 data-i="listTitle">Planting spots, top 100</h2>
+      <p data-i="listNote">By heat-exposure score, at least 90 m apart. Select a spot for its evidence. “Needs field check” marks a possible blocker.</p>
+    </div>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search street name">
+      <div class="row">
+        <label><input type="checkbox" id="onlyCheck"> <span data-i="onlyCheck">Field check only</span></label>
+        <span id="count"></span>
+        <label><span data-i="sort">Sort</span>
+          <select id="sort"><option value="rec">Rank</option><option value="score">Score</option><option value="lst">Temperature</option><option value="ped">Pedestrian proxy</option></select>
+        </label>
+      </div>
+      <div class="exports">
+        <span class="lab" data-i="exportLab">Export</span>
+        <button class="act" id="dlCsv">CSV</button>
+        <button class="ghost" id="dlGeo">GeoJSON</button>
+        <button class="ghost" id="copyPlan" data-i="copyPlan">Copy summary</button>
+      </div>
+    </div>
+    <div id="list"><div class="empty">Loading data…</div></div>
+    <div id="detail"></div>
+  </aside>
+</main>
+
+<section class="method" id="method">
+  <p class="eyebrow" data-i="mEyebrow">Notes</p>
+  <h2 data-i="mTitle">Method and data</h2>
+  <p id="formula"></p>
+  <div class="tblwrap"><table>
+    <tr><th data-i="thWhat">Input</th><th data-i="thKind">Kind</th><th data-i="thSrc">Source</th></tr>
+    <tr><td>Land surface temperature per segment</td><td class="tagm measured">Measured</td><td id="srcLst"></td></tr>
+    <tr><td>Greenness (NDVI) and vegetation-cover fraction</td><td class="tagm measured">Measured</td><td id="srcNdvi"></td></tr>
+    <tr><td>Street network, buildings, mapped trees, places</td><td class="tagm measured">Measured (crowd-mapped)</td><td>OpenStreetMap via Overpass API, © OpenStreetMap contributors (ODbL)</td></tr>
+    <tr><td>Pedestrian density</td><td class="tagm proxy">Proxy</td><td>Weighted count of stations, schools, shops and other places within 180 m, times a road-class weight. It is <b>not</b> measured foot traffic.</td></tr>
+    <tr><td>Tree canopy cover</td><td class="tagm proxy">Proxy</td><td>NDVI greenness includes grass and shrubs, not tree canopy alone. Mapped OSM trees are shown separately and are known to be incomplete.</td></tr>
+    <tr><td>Building shadows</td><td class="tagm modeled">Modeled</td><td>Solar geometry for the chosen date/time; building height from OSM tags where present, otherwise a 6 m default. Tree shadows are not modeled.</td></tr>
+    <tr><td>Plantability (soil, utilities, root space)</td><td class="tagm proxy">Unknown</td><td>No public underground-utility data. Every recommendation therefore carries a field-check note; spots with an extra visible risk are flagged.</td></tr>
+  </table></div>
+  <h3 data-i="limTitle">Limits</h3>
+  <ul>
+    <li>Surface temperature is one late-morning satellite pass (30 m pixels), not air temperature and not a daily average. A segment score is only as current as that scene.</li>
+    <li>We score ~55 m street segments, not individual tree pits, because satellite resolution is coarser than one tree.</li>
+    <li>ShadeRoute does <b>not</b> predict how many degrees a new tree will cool a street. No such effect was measured here, so no such number is shown.</li>
+    <li>Scores are relative within this neighborhood. They rank spots against each other; they are not an absolute health-risk index.</li>
+  </ul>
+  <h3 data-i="repTitle">Reproduce it</h3>
+  <p>Public data only — no data contract. <code>python3 scripts/build_data.py</code> fetches OpenStreetMap (Overpass), Landsat and Sentinel-2 scenes (Microsoft Planetary Computer STAC), samples them along every street segment, and writes chunked JSON under <code>app/data/</code>. The front end is a static Leaflet page; deploy the <code>app/</code> folder anywhere.</p>
+</section>
+
+<footer><div class="in" id="foot"></div></footer>
+
+<script src="vendor/leaflet.js"></script>
+<script>
+const I = {
+en:{tag:"Plant the next 100 trees where they cool the most people — Senriyama–Suita, Osaka",
+methodLink:"Method and data",layers:"Map layers",colorby:"Colour by",show:"Show",
+shadow:"Building shadow (modeled)",lyShadow:"Shadow layer",lyRec:"Recommended 100 spots",
+lyTree:"Mapped trees (OSM)",lyPoi:"Stations, schools, shops (proxy inputs)",
+listEyebrow:"Ranking",listTitle:"Planting spots, top 100",
+listNote:"By heat-exposure score, at least 90 m apart. Select a spot for its evidence. \u201cNeeds field check\u201d marks a possible blocker.",
+onlyCheck:"Field check only",sort:"Sort",exportLab:"Export",copyPlan:"Copy summary",
+mEyebrow:"Notes",mTitle:"Method and data",thWhat:"Input",thKind:"Kind",thSrc:"Source",
+limTitle:"Limits",repTitle:"Reproduce it",check:"Needs field check",unnamed:"Unnamed street",
+score:"score",copied:"Copied.",evidence:"Evidence",shown:n=>n+" shown",none:"No spots match.",
+searchPh:"Search street name",
+modeOpts:["Heat-exposure score","Surface temperature (measured)","Greenness NDVI (measured)","Pedestrian proxy"],
+sortOpts:["Rank","Score","Temperature","Pedestrian proxy"],
+statLabs:["street segments scored","of streets analysed","measured surface temperature","median at top-100 spots","spots: needs field check"]},
+ja:{tag:"次の100本を、最も多くの人を涼しくする場所へ — 大阪府吹田市 千里山周辺",
+methodLink:"手法とデータ",layers:"地図レイヤー",colorby:"色分け",show:"表示",
+shadow:"建物の影（モデル計算）",lyShadow:"影レイヤー",lyRec:"植樹推奨100地点",
+lyTree:"地図上の樹木（OSM）",lyPoi:"駅・学校・店舗（代理指標の入力）",
+listEyebrow:"順位表",listTitle:"植樹推奨地点、上位100",
+listNote:"熱露出スコア順、90m以上離して選定。地点を選ぶと根拠を表示します。「要現地確認」は植えられない理由があり得る地点です。",
+onlyCheck:"要現地確認のみ",sort:"並び順",exportLab:"出力",copyPlan:"サマリーをコピー",
+mEyebrow:"注記",mTitle:"手法とデータ",thWhat:"入力",thKind:"区分",thSrc:"出典",
+limTitle:"限界",repTitle:"再現手順",check:"要現地確認",unnamed:"名称なしの街路",
+score:"スコア",copied:"コピーしました。",evidence:"根拠",shown:n=>n+"件を表示",none:"該当する地点がありません。",
+searchPh:"街路名で検索",
+modeOpts:["熱露出スコア","地表温度（実測）","緑被 NDVI（実測）","歩行者（代理指標）"],
+sortOpts:["順位","スコア","地表温度","歩行者代理"],
+statLabs:["評価した街路区間","分析した街路の総延長","地表温度（実測）","上位100地点の中央値","要現地確認の地点"]}};
+let lang="en", D=null, segs=[], rec=[], selected=null, selRing=null;
+const $=id=>document.getElementById(id);
+const map=L.map("map",{preferCanvas:true,zoomControl:false}).setView([34.7675,135.5175],15);
+L.control.zoom({position:"topright"}).addTo(map);
+const esriAttr='Esri, HERE, Garmin, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+ {attribution:esriAttr,maxZoom:18}).addTo(map);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+ {maxZoom:18}).addTo(map);
+
+const RAMP=[[44,127,184],[65,182,196],[161,218,180],[254,204,92],[253,141,60],[227,26,28]];
+function ramp(t){t=Math.max(0,Math.min(1,t));const x=t*(RAMP.length-1),i=Math.floor(x),f=x-i;
+ const a=RAMP[i],b=RAMP[Math.min(i+1,RAMP.length-1)];
+ return `rgb(${a.map((v,k)=>Math.round(v+(b[k]-v)*f)).join(",")})`;}
+let segLayer=L.layerGroup().addTo(map), recLayer=L.layerGroup().addTo(map),
+    shadowLayer=L.layerGroup().addTo(map), treeLayer=L.layerGroup(), poiLayer=L.layerGroup();
+let segLines={};
+
+function modeVal(s){const m=$("mode").value;
+ if(m==="lst")return (s.lst_c-D.stats.lst_min)/(D.stats.lst_max-D.stats.lst_min);
+ if(m==="green")return 1-s.green_index;
+ if(m==="ped")return s.ped_pct;
+ return s.score/100;}
+function drawSegments(){
+ segLayer.clearLayers(); segLines={};
+ for(const s of segs){
+  const line=L.polyline(s.coords.map(c=>[c[1],c[0]]),
+   {color:ramp(modeVal(s)),weight:s.rec_rank?4:2,opacity:s.rec_rank?.95:.55});
+  line.on("click",()=>select(s,true));
+  line.bindTooltip(`#${s.rec_rank??"–"} ${s.name||I[lang].unnamed} · ${s.lst_c}°C · ${I[lang].score} ${s.score}`);
+  line.addTo(segLayer); segLines[s.id]=line;
+ }
+ const m=$("mode").value;
+ const leg={score:["0","","100"],lst:[D.stats.lst_min+" °C","",D.stats.lst_max+" °C"],
+   green:[lang==="ja"?"緑が多い":"greener","","bare"],ped:["low","","high"]}[m];
+ if(m==="green")leg[2]=lang==="ja"?"緑が少ない":"bare";
+ if(m==="ped"){leg[0]=lang==="ja"?"少ない":"low";leg[2]=lang==="ja"?"多い":"high";}
+ $("legLo").textContent=leg[0]; $("legMid").textContent=leg[1]; $("legHi").textContent=leg[2];
+}
+function drawRec(){
+ recLayer.clearLayers();
+ if(!$("lyRec").checked)return;
+ for(const s of rec){
+  L.marker([s.mid[1],s.mid[0]],{icon:L.divIcon({className:"",html:`<div class="numicon">${s.rec_rank}</div>`,iconSize:[24,24],iconAnchor:[12,12]})})
+   .on("click",()=>select(s,false)).addTo(recLayer);
+ }
+}
+/* Solar position (NOAA approximation), returns altitude/azimuth in degrees */
+function sunPos(date,hour,lat,lon){
+ const start=new Date(date.getFullYear(),0,0);
+ const doy=Math.floor((date-start)/864e5);
+ const frac=(doy-1+(hour-12)/24)/365*2*Math.PI;
+ const eqtime=229.18*(0.000075+0.001868*Math.cos(frac)-0.032077*Math.sin(frac)-0.014615*Math.cos(2*frac)-0.040849*Math.sin(2*frac));
+ const decl=0.006918-0.399912*Math.cos(frac)+0.070257*Math.sin(frac)-0.006758*Math.cos(2*frac)+0.000907*Math.sin(2*frac)-0.002697*Math.cos(3*frac)+0.00148*Math.sin(3*frac);
+ const tz=9; // JST
+ const tst=hour*60+eqtime+4*lon-60*tz;
+ const ha=(tst/4-180)*Math.PI/180, phi=lat*Math.PI/180;
+ const cosz=Math.sin(phi)*Math.sin(decl)+Math.cos(phi)*Math.cos(decl)*Math.cos(ha);
+ const zen=Math.acos(Math.max(-1,Math.min(1,cosz)));
+ const alt=90-zen*180/Math.PI;
+ let az=Math.atan2(Math.sin(ha),Math.cos(ha)*Math.sin(phi)-Math.tan(decl)*Math.cos(phi))*180/Math.PI+180;
+ return {alt,az:(az+360)%360};
+}
+function drawShadows(){
+ shadowLayer.clearLayers();
+ const hour=parseFloat($("time").value);
+ const hh=Math.floor(hour),mm=Math.round((hour-hh)*60);
+ $("timeLabel").textContent=`${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}`;
+ if(!$("lyShadow").checked){$("sunInfo").textContent="";return;}
+ const d=new Date($("date").value+"T00:00:00");
+ const {alt,az}=sunPos(d,hour,34.7675,135.5175);
+ $("sunInfo").textContent=alt<=0?"· sun below horizon":`· sun alt ${alt.toFixed(0)}° az ${az.toFixed(0)}°`;
+ if(alt<=1||map.getZoom()<14)return;
+ const b=map.getBounds(),pad=0.004;
+ const shadowAz=(az+180)*Math.PI/180; // direction shadows fall
+ const kx=Math.sin(shadowAz),ky=Math.cos(shadowAz);
+ const mLat=1/110540,mLon=1/(111320*Math.cos(34.7675*Math.PI/180));
+ let drawn=0;
+ for(const bl of D.buildings){
+  if(drawn>=2200)break;
+  const c0=bl.c[0];
+  if(c0[1]<b.getSouth()-pad||c0[1]>b.getNorth()+pad||c0[0]<b.getWest()-pad||c0[0]>b.getEast()+pad)continue;
+  const len=bl.h/Math.tan(alt*Math.PI/180);
+  if(len>220)continue;
+  const dx=kx*len*mLon,dy=ky*len*mLat;
+  const pts=bl.c.map(c=>[c[1],c[0]]);
+  const moved=bl.c.map(c=>[c[1]+dy,c[0]+dx]).reverse();
+  L.polygon(pts.concat(moved),{color:"none",fillColor:"#33415e",fillOpacity:.34,weight:0,interactive:false}).addTo(shadowLayer);
+  drawn++;
+ }
+}
+function explain(s){
+ const temp=s.lst_pct>0.85?(lang==="ja"?"地区内でも特に地表温度が高い":"among the hottest surfaces in the neighborhood")
+   :s.lst_pct>0.6?(lang==="ja"?"地表温度が地区平均より高い":"hotter than the neighborhood median surface")
+   :(lang==="ja"?"地表温度は地区内で中程度":"mid-range surface temperature for this neighborhood");
+ const green=s.green_index<0.15?(lang==="ja"?"衛星画像では緑がほとんど見えません":"satellite imagery shows almost no greenness here")
+   :s.green_index<0.4?(lang==="ja"?"緑はまばらです":"greenness is sparse")
+   :(lang==="ja"?"ある程度の緑があります":"there is already some greenness");
+ const ped=s.ped_pct>0.85?(lang==="ja"?"駅・学校・店舗が近く、歩行者が多いと推定されます（代理指標）":"stations, schools or shops are close, so pedestrian use is likely high (proxy)")
+   :s.ped_pct>0.55?(lang==="ja"?"周辺に生活施設があり、歩行者の利用が見込まれます（代理指標）":"everyday destinations nearby suggest regular pedestrian use (proxy)")
+   :(lang==="ja"?"周辺の施設は少なめです（代理指標）":"few destinations nearby (proxy)");
+ return lang==="ja"
+  ?`この区間は${temp}（${s.lst_c}°C、実測）で、${green}（NDVI ${s.ndvi}）。${ped}。だから植樹の優先度が高いと判定しました。`
+  :`This segment is ${temp} (${s.lst_c} °C measured surface temperature) and ${green} (NDVI ${s.ndvi}). ${ped[0].toUpperCase()+ped.slice(1)}. That combination is why it ranks high for planting.`;
+}
+function evLine(s){
+ return lang==="ja"
+  ?`地表温度 ${s.lst_c}°C（実測）· 緑被率の代理 ${(s.veg_frac*100).toFixed(0)}% · NDVI ${s.ndvi} · 歩行者代理 上位${Math.max(1,Math.round((1-s.ped_pct)*100))}% · 30m内の樹木 ${s.trees_30m}本`
+  :`${s.lst_c} °C surface (measured) · veg-cover proxy ${(s.veg_frac*100).toFixed(0)}% · NDVI ${s.ndvi} · pedestrian proxy top ${Math.max(1,Math.round((1-s.ped_pct)*100))}% · ${s.trees_30m} mapped trees within 30 m`;
+}
+function renderList(){
+ const q=$("q").value.trim().toLowerCase(), only=$("onlyCheck").checked, sort=$("sort").value;
+ let items=rec.filter(s=>(!q||(s.name||"").toLowerCase().includes(q)||s.highway.includes(q))&&(!only||s.needs_check));
+ items.sort((a,b)=>sort==="lst"?b.lst_c-a.lst_c:sort==="ped"?b.ped_pct-a.ped_pct:sort==="score"?b.score-a.score:a.rec_rank-b.rec_rank);
+ $("count").textContent=I[lang].shown(items.length);
+ $("list").innerHTML=items.map(s=>`
+  <button type="button" class="item ${selected&&selected.id===s.id?"sel":""}" data-id="${s.id}">
+    <div class="rank">${s.rec_rank}</div>
+    <div><h4>${s.name||I[lang].unnamed} <small style="color:var(--mut);font-weight:400">${s.highway} · ${s.length_m} m</small></h4>
+    <div class="ev">${evLine(s)}</div>
+    ${s.needs_check?`<span class="flag">${I[lang].check}</span>`:""}</div>
+    <div class="score">${s.score}<small>${I[lang].score}</small></div>
+  </button>`).join("")||`<div class="empty">${I[lang].none}</div>`;
+ document.querySelectorAll(".item").forEach(el=>el.onclick=()=>{
+   const s=segs.find(x=>x.id==el.dataset.id); select(s,true);});
+}
+function select(s,fly){
+ selected=s;
+ if(fly)map.flyTo([s.mid[1],s.mid[0]],17,{duration:.7});
+ const bar=(label,val,txt,color)=>`<div class="bar-row"><span class="lab">${label}</span><span class="v">${txt}</span><div class="track"><div class="fill" style="width:${Math.round(val*100)}%;background:${color}"></div></div></div>`;
+ if(selRing)map.removeLayer(selRing);
+ selRing=L.circleMarker([s.mid[1],s.mid[0]],{radius:17,color:"#1c2420",weight:2,fill:false,interactive:false}).addTo(map);
+ $("detail").style.display="block";
+ $("detail").innerHTML=`
+  <p class="eyebrow">${I[lang].evidence}</p>
+  <div class="dhead"><h3>#${s.rec_rank??"–"} ${s.name||I[lang].unnamed} <small>${s.highway} · ${s.length_m} m · ${I[lang].score} ${s.score}</small></h3>
+  <button type="button" id="closeDetail" aria-label="Close">×</button></div>
+  <p>${explain(s)}</p>
+  <div class="bars">
+   ${bar(lang==="ja"?"地表温度（実測）":"Surface temp (measured)",s.lst_pct,s.lst_c+" °C","#e31a1c")}
+   ${bar(lang==="ja"?"緑の少なさ（実測NDVI）":"Lack of greenness (NDVI)",1-s.green_index,"NDVI "+s.ndvi,"#41ab5d")}
+   ${bar(lang==="ja"?"歩行者（代理指標）":"Pedestrians (proxy)",s.ped_pct,"top "+Math.max(1,Math.round((1-s.ped_pct)*100))+"%","#2c7fb8")}
+  </div>
+  <p class="meta">${evLine(s)}<br>${s.mid[1].toFixed(5)}, ${s.mid[0].toFixed(5)} ·
+   <a href="https://www.openstreetmap.org/?mlat=${s.mid[1]}&mlon=${s.mid[0]}#map=18/${s.mid[1]}/${s.mid[0]}" target="_blank" rel="noopener">OpenStreetMap</a></p>
+  ${s.flags.length?`<p class="checkhead">${I[lang].check}</p><ul>${s.flags.map(f=>`<li>${f}</li>`).join("")}</ul>`:""}`;
+ $("closeDetail").onclick=()=>{$("detail").style.display="none";
+   if(selRing){map.removeLayer(selRing);selRing=null;}};
+ renderList();
+}
+function download(name,text,type){const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();}
+$("dlCsv").onclick=()=>{
+ const head="rec_rank,score,name,highway,length_m,lst_c_measured,ndvi_measured,veg_cover_proxy,pedestrian_proxy_percentile,trees_within_30m_osm,needs_field_check,flags,lat,lon\n";
+ download("shaderoute_top100.csv",head+rec.map(s=>[s.rec_rank,s.score,JSON.stringify(s.name),s.highway,s.length_m,s.lst_c,s.ndvi,s.veg_frac,s.ped_pct,s.trees_30m,s.needs_check,JSON.stringify(s.flags.join("; ")),s.mid[1],s.mid[0]].join(",")).join("\n"),"text/csv");};
+$("dlGeo").onclick=()=>download("shaderoute_top100.geojson",JSON.stringify({type:"FeatureCollection",
+ features:rec.map(s=>({type:"Feature",geometry:{type:"LineString",coordinates:s.coords},
+ properties:{rec_rank:s.rec_rank,score:s.score,name:s.name,highway:s.highway,lst_c_measured:s.lst_c,ndvi_measured:s.ndvi,veg_cover_proxy:s.veg_frac,pedestrian_proxy_percentile:s.ped_pct,needs_field_check:s.needs_check,flags:s.flags}}))}),"application/geo+json");
+$("copyPlan").onclick=async()=>{
+ const st=D.stats;
+ const txt=`ShadeRoute planting plan — ${D.meta.area}\n${st.segments} street segments scored (${st.total_length_km} km). Surface temperature ${st.lst_min}–${st.lst_max} °C (Landsat 9, ${D.meta.landsat_date}). Top-100 median ${st.top100_lst_median} °C vs neighborhood median ${st.lst_median} °C. ${st.needs_check_top100} of 100 spots flagged "needs field check". Pedestrian density is a proxy; no cooling effect is predicted.`;
+ await navigator.clipboard.writeText(txt); $("copyPlan").textContent=I[lang].copied;
+ setTimeout(()=>$("copyPlan").textContent=I[lang].copyPlan,1600);};
+$("mode").onchange=drawSegments;
+$("time").oninput=drawShadows; $("date").onchange=drawShadows;
+$("lyShadow").onchange=drawShadows; $("lyRec").onchange=drawRec;
+$("lyTree").onchange=e=>e.target.checked?treeLayer.addTo(map):map.removeLayer(treeLayer);
+$("lyPoi").onchange=e=>e.target.checked?poiLayer.addTo(map):map.removeLayer(poiLayer);
+$("q").oninput=renderList; $("onlyCheck").onchange=renderList; $("sort").onchange=renderList;
+map.on("moveend zoomend",drawShadows);
+function renderStats(){if(!D)return;const st=D.stats,L=I[lang].statLabs;
+ $("stats").innerHTML=[
+  [st.segments.toLocaleString(),L[0]],[st.total_length_km+" km",L[1]],
+  [st.lst_min+"–"+st.lst_max+" °C",L[2]],
+  [st.top100_lst_median+" °C",L[3]+" ("+(lang==="ja"?"全体 ":"vs ")+st.lst_median+" °C)"],
+  [st.needs_check_top100+" / 100",L[4]],
+ ].map(([b,t])=>`<div class="stat"><b>${b}</b><small>${t}</small></div>`).join("");}
+function setLang(l){lang=l;
+ [...$("mode").options].forEach((o,i)=>o.textContent=I[l].modeOpts[i]);
+ [...$("sort").options].forEach((o,i)=>o.textContent=I[l].sortOpts[i]);
+ $("q").placeholder=I[l].searchPh; renderStats();
+ document.querySelectorAll("[data-i]").forEach(el=>{const v=I[l][el.dataset.i];if(typeof v==="string")el.textContent=v;});
+ $("langEn").classList.toggle("on",l==="en");$("langJa").classList.toggle("on",l==="ja");
+ document.documentElement.lang=l==="ja"?"ja":"en";
+ if(D){drawSegments();renderList();if(selected)select(selected,false);}}
+$("langEn").onclick=()=>setLang("en"); $("langJa").onclick=()=>setLang("ja");
+
+Promise.all(["data/meta.json","data/segments-0.json","data/segments-1.json",
+ "data/segments-2.json","data/segments-3.json","data/buildings-0.json","data/buildings-1.json","data/buildings-2.json"]
+ .map(u=>fetch(u).then(r=>r.json())))
+.then(([m,s0,s1,s2,s3,b0,b1,b2])=>{
+ const d={meta:m.meta,stats:m.stats,trees:m.trees,pois:m.pois,
+   segments:[...s0,...s1,...s2,...s3].sort((a,b)=>a.id-b.id),
+   buildings:[...b0,...b1,...b2]};
+ D=d; segs=d.segments; rec=segs.filter(s=>s.rec_rank).sort((a,b)=>a.rec_rank-b.rec_rank);
+ renderStats();
+ $("formula").innerHTML=`<b>Score</b> = 100 × (0.25 + 0.75 × surface-temperature percentile) × (0.30 + 0.70 × pedestrian-proxy percentile) × (1 − 0.75 × greenness index), computed for every ~55 m segment. The recommended 100 are then chosen greedily by score with ≥90 m spacing.`;
+ $("srcLst").textContent=`USGS Landsat 9 Collection 2 L2, scene ${d.meta.landsat_scene}, ${d.meta.landsat_date} ~10:34 JST, scene cloud ${d.meta.landsat_cloud}%, 30 m, via Microsoft Planetary Computer`;
+ $("srcNdvi").textContent=`ESA Sentinel-2 L2A, scene ${d.meta.s2_scene}, ${d.meta.s2_date}, scene cloud ${d.meta.s2_cloud}%, 10 m, via Microsoft Planetary Computer`;
+ $("foot").textContent=`ShadeRoute · ${d.meta.area} · Data: OpenStreetMap contributors (ODbL), USGS Landsat, ESA Sentinel-2 via Microsoft Planetary Computer · Built ${d.meta.generated} · Pedestrian density is a proxy, shadows are modeled, and no cooling effect is predicted.`;
+ for(const t of d.trees)L.circleMarker([t[1],t[0]],{radius:4,color:"#1e6b4f",fillColor:"#41ab5d",fillOpacity:.8,weight:1}).addTo(treeLayer);
+ for(const p of d.pois)if(p.w>=4)L.circleMarker([p.lat,p.lon],{radius:4,color:"#2c7fb8",fillOpacity:.7,weight:1})
+   .bindTooltip(`${p.name||p.kind} (${p.kind})`).addTo(poiLayer);
+ drawSegments(); drawRec(); drawShadows(); renderList();
+ if(rec[0])select(rec[0],false);
+}).catch(()=>{$("list").innerHTML=`<div class="empty">Data failed to load. Serve the app/ folder over HTTP and reload.</div>`;});
+if(innerWidth<=900)$("layerPanel").removeAttribute("open");
+</script>
+</body>
+</html>
