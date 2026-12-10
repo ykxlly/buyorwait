@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AirScore — conduct an orchestra with hand gestures</title>
+<meta name="description" content="Right hand sets tempo and dynamics, left hand cues strings, brass, choir and percussion. Webcam hand tracking in the browser, with a mouse fallback.">
+<style>
+/* Layout borrowed in spirit from browser music toys: the stage is the
+   interface, controls sit in one rail, start choices are on the stage.
+   Flat colors only. Section colors match the canvas spotlights. */
+:root{--bg:#f4f4f1;--panel:#fff;--line:#d9d9d4;--txt:#1b1b1b;--mut:#5c6066;--acc:#1a4f7a;--stage:#1e1f22;--gold:#b08d3e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45}
+header{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{margin:0;font-size:21px;font-weight:700;letter-spacing:.01em}
+.tag{color:var(--mut);margin:0;font-size:13px}
+header .spacer{flex:1}
+button,select{background:#fff;color:var(--txt);border:1px solid #b9b9b3;border-radius:5px;padding:7px 12px;font-size:13.5px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.primary{background:var(--txt);color:#fff;border-color:var(--txt);font-weight:600}
+button.primary:hover{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+main{display:grid;grid-template-columns:minmax(0,1fr) 288px;gap:12px;padding:12px 18px;max-width:1440px;margin:0 auto}
+@media(max-width:920px){main{grid-template-columns:1fr}.tag{display:none}}
+#stageWrap{position:relative;border:1px solid #33363b;border-radius:8px;overflow:hidden;background:var(--stage);height:min(700px,calc(100vh - 150px));min-height:520px}
+canvas#stage{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+video#cam{position:absolute;right:12px;bottom:44px;width:150px;border-radius:5px;border:1px solid #5f6368;transform:scaleX(-1);display:none;background:#000;z-index:3}
+/* HUD: tempo and beat large, the rest small mono at the right */
+#hud{position:absolute;left:14px;top:12px;display:flex;gap:18px;align-items:flex-start;color:#e8e8e6;z-index:2;pointer-events:none}
+.hudMain{display:flex;align-items:baseline;gap:7px}
+#hudBpm{font-size:38px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.hudUnit{font-size:11px;color:#9aa0a6;letter-spacing:.08em}
+#hudDyn{font-family:Georgia,serif;font-style:italic;font-size:24px;line-height:1;color:var(--gold);min-width:34px}
+.dynWrap{display:flex;flex-direction:column;gap:5px;padding-top:4px}
+.dynTrack{width:74px;height:4px;background:#3c4043;border-radius:2px;overflow:hidden}
+#hudDynBar{display:block;height:100%;width:0;background:var(--gold)}
+.beats{display:flex;gap:6px;padding-top:9px}
+.beats i{width:9px;height:9px;border-radius:50%;background:#3c4043;display:block}
+.beats i.on{background:#fff}
+.beats i.down.on{background:var(--gold)}
+#hudMeta{position:absolute;right:14px;top:14px;text-align:right;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#9aa0a6;z-index:2;pointer-events:none;line-height:1.7}
+#hudMeta b{color:#e8e8e6;font-weight:600}
+#stageHint{position:absolute;left:14px;bottom:10px;right:14px;display:none;justify-content:space-between;gap:12px;color:#c9ccce;font-size:12.5px;z-index:2;pointer-events:none}
+body.playing #stageHint{display:flex}
+body:not(.playing) #hud,body:not(.playing) #hudMeta{display:none}
+#status{color:#e8e8e6}
+/* Landing panel: sits on the left of the stage so the four sections
+   stay visible behind it. */
+#overlay{position:absolute;inset:0;display:flex;align-items:center;padding:20px;z-index:4}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:20px 22px;width:392px;max-width:100%}
+.card h2{margin:0 0 4px;font-size:20px;line-height:1.25}
+.card .lede{color:var(--mut);margin:0 0 14px;font-size:13.5px}
+.steps{margin:0 0 16px;padding:0;list-style:none}
+.steps li{display:flex;gap:11px;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px;color:var(--mut)}
+.steps .n{flex:none;width:22px;height:22px;border:1.5px solid var(--txt);border-radius:50%;text-align:center;line-height:20px;font-size:12px;font-weight:700;color:var(--txt)}
+.steps b{color:var(--txt)}
+.startBtns{display:flex;flex-direction:column;gap:8px}
+.startBtns button{text-align:left;padding:10px 14px;font-size:14.5px}
+.startBtns small{display:block;font-weight:400;font-size:12px;opacity:.75;margin-top:1px}
+.card .fine{font-size:11.5px;color:var(--mut);margin:12px 0 0;line-height:1.55}
+aside{display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 14px}
+.panel h3{margin:0 0 4px;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.panel .sub{margin:0 0 10px;font-size:12px;color:var(--mut)}
+/* Section cells, Live Loops style: filled = playing, pale = out,
+   dashed edge + label = queued for the next bar. */
+.sec{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-bottom:7px;padding:7px 11px;border-radius:6px;background:#f7f7f4}
+.sec:last-child{margin-bottom:0}
+.sec .key{flex:none;width:22px;height:22px;border:1px solid #b9b9b3;border-radius:4px;background:#fff;text-align:center;line-height:21px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.sec .body{flex:1;min-width:0}
+.sec .name{font-weight:600;font-size:14px}
+.sec small{display:block;color:var(--mut);font-size:11.5px}
+.sec .state{font-weight:700;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;letter-spacing:.04em}
+.sec.active{background:#fff;border-color:var(--txt);box-shadow:inset 4px 0 0 var(--c)}
+.sec:not(.active){opacity:.72}
+.sec.pending{border-style:dashed;border-color:var(--txt);opacity:1}
+.meter{display:block;height:4px;background:#e8e8e3;border-radius:2px;overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;width:0;background:var(--c);transition:width .12s}
+.duel{display:none;justify-content:space-between;font-size:13px;border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
+.duel.show{display:flex}.duel b{font-size:22px;font-family:ui-monospace,Menlo,Consolas,monospace}
+label{font-size:12.5px;color:var(--mut);display:block;margin:8px 0 3px}
+label:first-of-type{margin-top:2px}
+select{width:100%}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.kbd{font-size:12.5px;color:var(--mut);line-height:2}
+kbd{background:#f1f1ee;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 5px;color:var(--txt);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px}
+footer{padding:2px 18px 20px;color:var(--mut);font-size:12px;line-height:1.6;max-width:1440px;margin:0 auto}
+@media(max-width:640px){#overlay{padding:12px;align-items:flex-end}.card{width:100%}#stageWrap{min-height:560px}}
+</style></head><body>
+<header>
+ <h1>AirScore</h1>
+ <p class="tag">Conduct an orchestra with your hands. Right hand: tempo and dynamics. Left hand: section cues.</p>
+ <div class="spacer"></div>
+ <div class="row">
+  <button id="btnPause" disabled>Pause</button>
+  <button id="btnRec" disabled>Record</button>
+  <button id="btnFull">Fullscreen</button>
+ </div>
+</header>
+<main>
+ <section id="stageWrap">
+  <canvas id="stage" width="1100" height="640"></canvas>
+  <video id="cam" playsinline muted></video>
+  <div id="hud">
+    <div class="hudMain"><span id="hudBpm">—</span><span class="hudUnit">BPM</span></div>
+    <div class="dynWrap"><span id="hudDyn">—</span><span class="dynTrack"><i id="hudDynBar"></i></span></div>
+    <div class="beats" aria-hidden="true"><i class="down"></i><i></i><i></i><i></i></div>
+  </div>
+  <div id="hudMeta">Chord <b id="hudChord">—</b> · Bar <b id="hudBar">—</b> · Beat <b id="hudBeat">—</b><br><span id="hudPerf">fps —</span></div>
+  <div id="stageHint"><span id="status">Pick a start button. Sound begins after your click (browser rule).</span><span>Keys 1–4 cue sections · Space pauses</span></div>
+  <div id="overlay"><div class="card">
+    <h2>Your hands are the baton</h2>
+    <p class="lede">Four sections, synthesized live in the browser. No samples, nothing uploaded.</p>
+    <ul class="steps">
+      <li><span class="n">1</span><span><b>Right hand conducts.</b> Move faster for a quicker, louder orchestra (about 68–150 BPM). A sharp downward stroke marks the beat.</span></li>
+      <li><span class="n">2</span><span><b>Left hand cues.</b> Raise it to a section's height, close your fist, and that section enters or leaves on the next bar.</span></li>
+      <li><span class="n">3</span><span><b>No camera works too.</b> Mouse or touch is the baton, keys 1–4 cue sections.</span></li>
+    </ul>
+    <div class="startBtns">
+      <button class="primary" onclick="document.getElementById('btnCam').click()">Start with camera<small>Hand tracking runs on this device (MediaPipe Hands)</small></button>
+      <button onclick="document.getElementById('btnMouse').click()">Start with mouse / touch<small>No camera, no download, works in any light</small></button>
+      <button onclick="document.getElementById('btnDemo').click()">Watch the auto-conduct demo<small>Move your mouse over the stage to take over</small></button>
+    </div>
+    <p class="fine">First camera start downloads the tracking model from a CDN, so it needs a network connection. Tracking quality depends on lighting and camera angle; if it struggles, mouse mode is the honest fallback.</p>
+  </div></div>
+  <!-- start buttons kept for the script; the visible ones are in the card -->
+  <div hidden><button id="btnCam"></button><button id="btnMouse"></button><button id="btnDemo"></button></div>
+ </section>
+ <aside>
+  <div class="panel"><h3>Sections</h3><p class="sub">Click a section, press its key, or cue it with your left hand. Changes land on the next bar.</p><div id="sections"></div>
+    <div class="duel" id="duelBox"><span>Player 1<br><b id="score1">0</b></span><span style="text-align:right">Player 2 (WASD baton)<br><b id="score2">0</b></span></div>
+  </div>
+  <div class="panel"><h3>Settings</h3>
+    <label>Mode</label><select id="mode"><option value="solo">Solo</option><option value="duel">Two players (mouse vs WASD)</option></select>
+    <label>Chord progression</label><select id="prog">
+      <option value="0">C - Am - F - G</option><option value="1">Am - F - C - G</option>
+      <option value="2">D - Bm - G - A</option><option value="3">F - C - Dm - Bb</option></select>
+    <label>Tempo trim <span id="tempoVal"></span></label><input type="range" id="tempoTrim" min="-30" max="30" value="0">
+    <label>Master volume</label><input type="range" id="vol" min="0" max="100" value="80">
+    <label><input type="checkbox" id="showCam" checked> Show camera preview</label>
+  </div>
+  <div class="panel"><h3>Keys</h3><div class="kbd">
+    <kbd>1</kbd>–<kbd>4</kbd> cue strings / brass / choir / percussion<br>
+    <kbd>Space</kbd> pause · <kbd>↑</kbd><kbd>↓</kbd> or wheel: dynamics<br>
+    Duel: Player 2 moves with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, cues with <kbd>7</kbd>–<kbd>0</kbd>. Cue on the beat to score.
+  </div></div>
+ </aside>
+</main>
+<footer>Built during the Peninsula Innovation Hackathon event window. Hand tracking: MediaPipe Hands (Apache-2.0, loaded from CDN), processed on your device. Sound: WebAudio API, all voices synthesized live, no samples. Drawing: Canvas 2D. AI coding assistants were used during development. The corner readout shows render rate, hand-tracking rate and browser-reported audio latency as measured on your machine, not as promised.</footer>
+<script>
+"use strict";
+/* AirScore, one file. Three parts: (1) a small WebAudio orchestra that
+   schedules one bar at a time, (2) input from camera hands or the mouse,
+   (3) a canvas that draws the four sections and the score ribbon.
+   Gesture speed sets tempo and volume; cues apply on the next bar. */
+const $=id=>document.getElementById(id);
+const SECTIONS=[
+ {id:'strings',name:'Strings',sub:'pads, bass & arpeggio',color:'#6b8cae',gain:.9,on:true},
+ {id:'brass',name:'Brass',sub:'fanfare stabs on the beat',color:'#b08d3e',gain:.0,on:false},
+ {id:'choir',name:'Choir',sub:'vowel pads, slow swell',color:'#7a8b6f',gain:.0,on:true},
+ {id:'perc',name:'Percussion',sub:'kick, toms & shaker',color:'#b06a5a',gain:.0,on:false}];
+const PROGS=[[[0,'C'],[9,'Am'],[5,'F'],[7,'G']],[[9,'Am'],[5,'F'],[0,'C'],[7,'G']],[[2,'D'],[11,'Bm'],[7,'G'],[9,'A']],[[5,'F'],[0,'C'],[2,'Dm'],[10,'B♭']]];
+const MINOR={Am:1,Bm:1,Dm:1};
+const state={playing:false,paused:false,mode:'solo',bpm:92,targetBpm:92,dyn:.55,targetDyn:.55,bar:0,beat:0,step:0,nextTime:0,timer:null,prog:0,trim:0,scores:[0,0],input:'none',demo:false};
+let AC=null,master,comp,secGain={},analyser,recDest;
+const ribbon=[];const particles=[];
+const baton={x:.72,y:.4,px:.72,py:.4,speed:0,trail:[],beatFlash:0};
+const baton2={x:.25,y:.4,trail:[],keys:{}};
+const leftHand={x:.25,y:.5,present:false,zone:-1,fist:false,wasFist:false};
+let handLandmarks=[]; // for drawing skeletons
+
+function initAudio(){
+ if(AC)return; AC=new (window.AudioContext||window.webkitAudioContext)();
+ comp=AC.createDynamicsCompressor(); comp.threshold.value=-18; master=AC.createGain();
+ master.gain.value=$('vol').value/100*.9; analyser=AC.createAnalyser(); analyser.fftSize=256;
+ master.connect(comp); comp.connect(analyser); analyser.connect(AC.destination);
+ recDest=AC.createMediaStreamDestination(); comp.connect(recDest);
+ const verb=AC.createConvolver(); const len=AC.sampleRate*1.8, buf=AC.createBuffer(2,len,AC.sampleRate);
+ for(let c=0;c<2;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6);}
+ verb.buffer=buf; const wet=AC.createGain(); wet.gain.value=.35; verb.connect(wet); wet.connect(master); state.verb=verb;
+ SECTIONS.forEach(s=>{const g=AC.createGain(); g.gain.value=0; g.connect(master); g.connect(verb); secGain[s.id]=g;});
+}
+const mf=m=>440*Math.pow(2,(m-69)/12);
+function env(g,t,a,peak,dur){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+dur);}
+function tone(dest,type,midi,t,dur,peak,filterFreq,detune=0,vibrato=0){
+ const o=AC.createOscillator(),g=AC.createGain(),f=AC.createBiquadFilter();
+ o.type=type;o.frequency.value=mf(midi);o.detune.value=detune;f.type='lowpass';f.frequency.value=filterFreq;
+ if(vibrato){const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=5.2;lg.gain.value=vibrato;l.connect(lg);lg.connect(o.detune);l.start(t);l.stop(t+dur+.1);}
+ o.connect(f);f.connect(g);g.connect(dest);env(g,t,Math.min(.08,dur*.3),peak,dur);o.start(t);o.stop(t+dur+.1);}
+function noise(dest,t,dur,peak,freq,type='bandpass'){const n=AC.createBufferSource(),b=AC.createBuffer(1,AC.sampleRate*dur,AC.sampleRate),d=b.getChannelData(0);
+ for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;n.buffer=b;const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;
+ const g=AC.createGain();n.connect(f);f.connect(g);g.connect(dest);env(g,t,.005,peak,dur);n.start(t);}
+function kick(t,peak){const o=AC.createOscillator(),g=AC.createGain();o.frequency.setValueAtTime(130,t);o.frequency.exponentialRampToValueAtTime(45,t+.18);
+ o.connect(g);g.connect(secGain.perc);env(g,t,.004,peak,.25);o.start(t);o.stop(t+.3);}
+// deterministic-ish melody per bar
+function rng(seed){let s=seed;return()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648;};}
+function chordNotes(){const[root,name]=PROGS[state.prog][state.bar%4];const minor=MINOR[name];
+ return{root:60+root,name,tones:[0,minor?3:4,7,12].map(i=>60+root+i),scale:[0,2,minor?3:4,7,9,12,14].map(i=>72+root+i)};}
+function scheduleStep(step,t){
+ const spb=60/state.bpm, barDur=spb*4, ch=chordNotes(), dyn=.25+state.dyn*.95;
+ if(step===0){ // bar start: apply pending cues + tempo (quantized to bar boundary)
+   state.bpm+=(state.targetBpm+state.trim-state.bpm)*.55;
+   SECTIONS.forEach(s=>{if(s.pending!==undefined){s.on=s.pending;delete s.pending;renderSections();}});
+   $('hudChord').textContent=ch.name;$('hudBar').textContent=state.bar+1;
+   // strings pad + bass, choir pad: whole-bar voices
+   ch.tones.forEach((m,i)=>{tone(secGain.strings,'sawtooth',m-12,t,barDur*1.05,.10*dyn,1400,-6);tone(secGain.strings,'sawtooth',m-12,t,barDur*1.05,.10*dyn,1400,6);});
+   tone(secGain.strings,'triangle',ch.root-24,t,barDur,.30*dyn,500);
+   ch.tones.slice(0,3).forEach(m=>{tone(secGain.choir,'triangle',m,t,barDur*1.05,.13*dyn,1100,0,18);tone(secGain.choir,'sine',m+12,t,barDur*1.05,.05*dyn,900,0,14);});
+   if(SECTIONS[1].on)ch.tones.forEach(m=>tone(secGain.brass,'sawtooth',m,t,spb*.9,.14*dyn,2200));
+ }
+ const beat=Math.floor(step/4);
+ if(step%4===0){ if(SECTIONS[3].on){kick(t,.5*dyn); if(beat===2)kick(t,.35*dyn);}
+   if(SECTIONS[1].on&&beat===2)ch.tones.forEach(m=>tone(secGain.brass,'square',m,t,spb*.7,.06*dyn,1800));
+   ribbon.push({t:performance.now(),chord:ch.name,beat,sections:SECTIONS.filter(s=>s.on).map(s=>s.id)}); if(ribbon.length>64)ribbon.shift();
+ }
+ if(step%2===0){ // strings arpeggio + generated melody (8ths)
+   const r=rng(state.bar*97+step*13+state.prog*7)();
+   const arp=ch.tones[Math.floor(r*ch.tones.length)]+12;
+   tone(secGain.strings,'triangle',arp,t,spb*.5,.12*dyn,2600);
+   if(r>.45){const mel=ch.scale[Math.floor(rng(state.bar*31+step)()*ch.scale.length)];
+     tone(secGain.strings,'sine',mel,t,spb*.9,.14*dyn,3200,0,10);
+     ribbon.push({t:performance.now(),note:mel}); if(ribbon.length>64)ribbon.shift();}
+ }
+ if(SECTIONS[3].on){ if(step%2===1)noise(secGain.perc,t,.05,.10*dyn,7000,'highpass');
+   if(step===6||step===14)noise(secGain.perc,t,.14,.22*dyn,1800); // snare-ish
+   if(step%4===2)tone(secGain.perc,'sine',45+((step/2)%3)*4,t,.2,.25*dyn,400); }
+ // section gains follow on/off + dynamics smoothly
+ SECTIONS.forEach(s=>{const target=s.on?(.35+state.dyn*.85):0; secGain[s.id].gain.setTargetAtTime(target,t,.12);});
+}
+function scheduler(){
+ while(state.nextTime<AC.currentTime+.14){
+   scheduleStep(state.step,state.nextTime);
+   const spb=60/state.bpm; state.nextTime+=spb/4;
+   state.step++; if(state.step>=16){state.step=0;state.bar++;}
+   state.beat=Math.floor(state.step/4);
+ }
+}
+function startMusic(input){
+ initAudio(); if(AC.state==='suspended')AC.resume();
+ state.input=input; $('overlay').style.display='none'; document.body.classList.add('playing');
+ if(!state.playing){state.playing=true;state.nextTime=AC.currentTime+.08;state.timer=setInterval(scheduler,27);}
+ state.paused=false;$('btnPause').disabled=false;$('btnRec').disabled=false;$('btnPause').textContent='Pause';
+ setStatus(input==='camera'?'Camera conducting live — right hand is the baton, left hand cues sections.':
+   input==='demo'?'Auto-conduct demo playing. Move your mouse over the stage to take over.':
+   'Mouse conducting live — move to shape tempo & dynamics, keys 1–4 cue sections.');
+}
+function setStatus(s){$('status').textContent=s;}
+function toggleSection(i,player=0){
+ const s=SECTIONS[i]; const target=s.pending!==undefined?!s.pending:!s.on; s.pending=target;
+ // duel scoring: cueing close to a beat boundary scores
+ if(state.mode==='duel'){const phase=(state.step%4)/4; const pts=phase<.12||phase>.88?3:phase<.3||phase>.7?1:0;
+   state.scores[player]+=pts; $('score1').textContent=state.scores[0];$('score2').textContent=state.scores[1];}
+ setStatus(`${s.name} ${target?'enters':'leaves'} on the next bar (beat-quantized cue).`); renderSections(); burst(i);
+}
+function renderSections(){
+ $('sections').innerHTML=SECTIONS.map((s,i)=>`<button class="sec ${s.on?'active':''} ${s.pending!==undefined?'pending':''}" data-i="${i}" style="--c:${s.color}" aria-pressed="${s.on}">
+  <span class="key">${i+1}</span><span class="body"><span class="name">${s.name}</span><small>${s.sub}</small>
+  <span class="meter"><i id="meter-${s.id}"></i></span></span>
+  <span class="state">${s.pending!==undefined?(s.pending?'IN · next bar':'OUT · next bar'):(s.on?'IN':'out')}</span></button>`).join('');
+ document.querySelectorAll('.sec').forEach(b=>b.onclick=()=>{if(!state.playing)startMusic('mouse');toggleSection(+b.dataset.i,0);});
+}
+renderSections();
+// ---------- gesture / pointer input ----------
+const cv=$('stage'),ctx=cv.getContext('2d');
+function fitCanvas(){const r=$('stageWrap').getBoundingClientRect();cv.width=Math.max(640,r.width);cv.height=Math.max(480,r.height);}
+addEventListener('resize',fitCanvas);fitCanvas();
+let lastMove=performance.now(),smoothSpeed=0,prevVy=0;
+function batonMove(x,y,source){
+ const now=performance.now(),dt=Math.max(8,now-lastMove)/1000;lastMove=now;
+ const dx=x-baton.x,dy=y-baton.y,dist=Math.hypot(dx,dy);
+ const inst=dist/dt; // stage-widths per second
+ smoothSpeed=smoothSpeed*.72+inst*.28; // exponential smoothing: hand tracking jitters, tempo must not
+ baton.px=baton.x;baton.py=baton.y;baton.x=x;baton.y=y;baton.speed=smoothSpeed;
+ baton.trail.push({x,y,t:now}); if(baton.trail.length>26)baton.trail.shift();
+ // mapping: gesture energy -> tempo & dynamics (smoothed, applied at bar boundaries for tempo)
+ const energy=Math.min(1,smoothSpeed/1.15);
+ state.targetBpm=68+energy*82; state.targetDyn=.22+energy*.78;
+ // downbeat: fast downward stroke that decelerates
+ const vy=dy/dt; if(vy>1.15&&prevVy>vy&&baton.beatFlash<=0){baton.beatFlash=1;burst(-1);}
+ prevVy=vy;
+ if(state.demo&&source==='pointer'){state.demo=false;setStatus('You took the baton — mouse conducting live.');}
+}
+cv.addEventListener('pointermove',e=>{const r=cv.getBoundingClientRect();
+ batonMove((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,'pointer');});
+cv.addEventListener('pointerdown',e=>{if(!state.playing)startMusic('mouse');
+ const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width;
+ if(x<.5){const zone=Math.min(3,Math.floor(x*8)%4); /* tap left half zones */ }
+ batonMove(x,(e.clientY-r.top)/r.height,'pointer');});
+cv.addEventListener('wheel',e=>{e.preventDefault();state.targetDyn=Math.max(.05,Math.min(1,state.targetDyn-Math.sign(e.deltaY)*.07));},{passive:false});
+addEventListener('keydown',e=>{
+ if(e.key>='1'&&e.key<='4'){if(!state.playing)startMusic('mouse');toggleSection(+e.key-1,0);}
+ if('7890'.includes(e.key)){if(!state.playing)startMusic('mouse');toggleSection('7890'.indexOf(e.key),1);}
+ if(e.code==='Space'){e.preventDefault();togglePause();}
+ if(e.key==='ArrowUp')state.targetDyn=Math.min(1,state.targetDyn+.08);
+ if(e.key==='ArrowDown')state.targetDyn=Math.max(.05,state.targetDyn-.08);
+ baton2.keys[e.key.toLowerCase()]=true;});
+addEventListener('keyup',e=>baton2.keys[e.key.toLowerCase()]=false);
+function togglePause(){if(!state.playing)return;
+ if(state.paused){AC.resume();state.nextTime=AC.currentTime+.08;state.paused=false;$('btnPause').textContent='Pause';}
+ else{AC.suspend();state.paused=true;$('btnPause').textContent='Resume';}}
+$('btnPause').onclick=togglePause;
+$('btnMouse').onclick=()=>startMusic('mouse');
+$('btnDemo').onclick=()=>{state.demo=true;startMusic('demo');};
+$('mode').onchange=e=>{state.mode=e.target.value;$('duelBox').classList.toggle('show',state.mode==='duel');
+ setStatus(state.mode==='duel'?'Duel: Player 1 = mouse/camera + keys 1–4 · Player 2 = WASD baton + keys 7–0. Cue on the beat to score.':'Solo.');};
+$('prog').onchange=e=>{state.prog=+e.target.value;setStatus('Chord progression changes from the next bar.');};
+$('tempoTrim').oninput=e=>{state.trim=+e.target.value;$('tempoVal').textContent=(state.trim>=0?'+':'')+state.trim+' BPM';};
+$('vol').oninput=e=>{if(master)master.gain.value=e.target.value/100*.9;};
+$('btnFull').onclick=()=>$('stageWrap').requestFullscreen&&$('stageWrap').requestFullscreen();
+// recording: canvas + mixed audio -> downloadable webm (share your performance)
+let recorder,chunks=[];
+$('btnRec').onclick=()=>{
+ if(recorder&&recorder.state==='recording'){recorder.stop();return;}
+ const stream=new MediaStream([...cv.captureStream(30).getVideoTracks(),...recDest.stream.getAudioTracks()]);
+ chunks=[];recorder=new MediaRecorder(stream,{mimeType:MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')?'video/webm;codecs=vp9,opus':'video/webm'});
+ recorder.ondataavailable=e=>chunks.push(e.data);
+ recorder.onstop=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));
+   a.download='airscore-performance.webm';a.click();$('btnRec').textContent='Record';setStatus('Performance video downloaded (webm).');};
+ recorder.start();$('btnRec').textContent='Stop and download';setStatus('Recording your performance…');};
+// ---------- MediaPipe Hands (CDN, local processing) ----------
+let handsReady=false,handFps=0,handFrames=0,handT0=performance.now();
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
+async function startCamera(){
+ startMusic('camera'); setStatus('Loading hand tracking (MediaPipe Hands from CDN)…');
+ try{
+  await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js');
+  const hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
+  hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.6});
+  hands.onResults(onHands);
+  const video=$('cam'); video.style.display=$('showCam').checked?'block':'none';
+  const cam=new Camera(video,{onFrame:async()=>{await hands.send({image:video});},width:640,height:480});
+  await cam.start(); handsReady=true;
+  setStatus('Camera live. Right hand conducts tempo/dynamics; left hand: raise into a zone, close fist to cue.');
+ }catch(err){ setStatus('Camera / hand-tracking unavailable ('+err.message+'). Mouse conducting is active instead — keys 1–4 cue sections.');
+   state.input='mouse'; $('cam').style.display='none'; }
+}
+$('btnCam').onclick=startCamera;
+$('showCam').onchange=e=>$('cam').style.display=e.target.checked&&handsReady?'block':'none';
+function fingerExtension(lm){ // mean fingertip distance from wrist vs knuckle distance -> open vs fist
+ const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y); let tips=0,kn=0;
+ [8,12,16,20].forEach(i=>tips+=d(lm[i],lm[0])); [5,9,13,17].forEach(i=>kn+=d(lm[i],lm[0]));
+ return tips/Math.max(kn,.001);}
+function onHands(res){
+ handFrames++;const now=performance.now();
+ if(now-handT0>1000){handFps=Math.round(handFrames*1000/(now-handT0));handFrames=0;handT0=now;}
+ handLandmarks=res.multiHandLandmarks||[]; leftHand.present=false;
+ (res.multiHandLandmarks||[]).forEach((lm,i)=>{
+   const label=(res.multiHandedness&&res.multiHandedness[i]&&res.multiHandedness[i].label)||'';
+   // camera is mirrored on screen: MediaPipe 'Left' appears on the right side -> that is the baton hand visually
+   const wrist=lm[0],x=1-wrist.x,y=wrist.y;
+   if(label==='Left'||x>=.5&&handLandmarks.length===1){ batonMove(x,y,'camera'); }
+   else{ leftHand.present=true;leftHand.x=x;leftHand.y=y;
+     leftHand.zone=Math.min(3,Math.max(0,Math.floor((1-y)*4))); // height selects section zone
+     const ext=fingerExtension(lm); leftHand.fist=ext<1.25;
+     if(leftHand.fist&&!leftHand.wasFist)toggleSection(leftHand.zone,0); // fist-close = cue
+     leftHand.wasFist=leftHand.fist;
+     // open palm height also lifts dynamics floor
+     if(ext>1.7)state.targetDyn=Math.max(state.targetDyn,.25+(1-y)*.6);
+   }
+ });
+}
+// ---------- visuals ----------
+function burst(secIdx){const W=cv.width,H=cv.height;
+ const cx=secIdx<0?baton.x*W:(secIdx+.5)*W/4, cy=secIdx<0?baton.y*H:H*.42;
+ for(let i=0;i<22;i++)particles.push({x:cx,y:cy,vx:(Math.random()-.5)*3.4,vy:(Math.random()-.7)*3.4,life:1,
+  color:secIdx<0?'#b08d3e':SECTIONS[secIdx].color});}
+let demoT=0,lastFrame=performance.now(),fps=0,frames=0,fpsT0=performance.now();
+function draw(now){
+ requestAnimationFrame(draw);
+ frames++; if(now-fpsT0>1000){fps=Math.round(frames*1000/(now-fpsT0));frames=0;fpsT0=now;
+   const lat=AC?(AC.outputLatency||AC.baseLatency||0):0;
+   $('hudPerf').textContent=`${fps} fps render`+(handsReady?` · ${handFps} fps hands`:'')+(lat?` · audio latency ${(lat*1000).toFixed(0)} ms (browser-reported)`:'');}
+ const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+ ctx.fillStyle='#202124';ctx.fillRect(0,0,W,H); // flat stage, no gradient
+ if(state.demo&&state.playing&&!state.paused){demoT+=.016;
+   batonMove(.5+Math.sin(demoT*1.7)*.3,.42+Math.sin(demoT*3.4)*.18,'demo');
+   if(Math.floor(demoT*2)!==Math.floor((demoT-.016)*2)&&Math.random()<.16)toggleSection(Math.floor(Math.random()*4),0);}
+ if(state.mode==='duel'){const k=baton2.keys,s=.012;
+   if(k.w)baton2.y-=s;if(k.s)baton2.y+=s;if(k.a)baton2.x-=s;if(k.d)baton2.x+=s;
+   baton2.x=Math.max(.03,Math.min(.97,baton2.x));baton2.y=Math.max(.05,Math.min(.9,baton2.y));
+   baton2.trail.push({x:baton2.x,y:baton2.y});if(baton2.trail.length>20)baton2.trail.shift();}
+ // dynamics smoothing (audio gain follows in scheduler)
+ state.dyn+=(state.targetDyn-state.dyn)*.05;
+ // section spotlights + seated players (rows of dots that light up when playing)
+ SECTIONS.forEach((s,i)=>{const cx=(i+.5)*W/4,top=H*.13,floorY=H*.70;
+   const level=s.on?.35+state.dyn*.65:.06, pulse=state.playing&&state.step%4===0?.12:0;
+   const grd=ctx.createRadialGradient(cx,floorY,10,cx,floorY,W*.15);
+   grd.addColorStop(0,s.color+Math.round(48*(level+pulse)).toString(16).padStart(2,'0'));grd.addColorStop(1,'transparent');
+   ctx.fillStyle=grd;ctx.beginPath();ctx.ellipse(cx,floorY,W*.135,H*.11,0,0,7);ctx.fill();
+   ctx.globalAlpha=.04+level*.13;ctx.fillStyle=s.color;
+   ctx.beginPath();ctx.moveTo(cx-10,top);ctx.lineTo(cx+10,top);ctx.lineTo(cx+W*.085,floorY);ctx.lineTo(cx-W*.085,floorY);ctx.closePath();ctx.fill();ctx.globalAlpha=1;
+   // seats: 3 rows, counts differ per section; bob on the beat when playing
+   const rows=[5,6,7], bob=s.on&&state.playing?Math.sin(now/240+i)*1.6:0;
+   rows.forEach((n,r)=>{for(let k=0;k<n;k++){
+     const x=cx+(k-(n-1)/2)*(W*.028), y=H*.47+r*H*.075+((k+r)%2)*3+bob*(r===1?1:.5);
+     ctx.fillStyle=s.on?s.color:'#45484d';ctx.globalAlpha=s.on?.55+level*.45:1;
+     ctx.beginPath();ctx.arc(x,y-7,4.6,0,7);ctx.fill();           // head
+     ctx.beginPath();ctx.ellipse(x,y+4,7,5,0,Math.PI,0);ctx.fill(); // shoulders
+     ctx.globalAlpha=1;}});
+   ctx.fillStyle=s.on?'#e8e8e6':'#80868b';ctx.font='600 15px system-ui';ctx.textAlign='center';
+   ctx.fillText(s.name.toUpperCase(),cx,H*.775);
+   ctx.font='12px system-ui';ctx.fillStyle=s.pending!==undefined?'#d8c08a':'#9aa0a6';
+   ctx.fillText(s.pending!==undefined?(s.pending?'entering next bar':'leaving next bar'):(s.on?'playing':'silent — press '+(i+1)+' to cue'),cx,H*.775+18);
+   if(leftHand.present&&leftHand.zone===i){ctx.strokeStyle='#fff';ctx.setLineDash([6,5]);
+     ctx.strokeRect(i*W/4+8,H*.10,W/4-16,H*.70);ctx.setLineDash([]);
+     ctx.fillStyle='#fff';ctx.fillText('left hand zone — close fist to cue',cx,H*.10-8);}
+   const m=$('meter-'+s.id); if(m)m.style.width=(s.on?Math.round(level*100):0)+'%';
+ });
+ // hand skeletons
+ ctx.lineWidth=2;handLandmarks.forEach(lm=>{ctx.strokeStyle='rgba(180,200,220,.8)';ctx.fillStyle='#e8e8e6';
+   const P=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+   P.forEach(([a,b])=>{ctx.beginPath();ctx.moveTo((1-lm[a].x)*W,lm[a].y*H);ctx.lineTo((1-lm[b].x)*W,lm[b].y*H);ctx.stroke();});
+   lm.forEach(p=>{ctx.beginPath();ctx.arc((1-p.x)*W,p.y*H,2.6,0,7);ctx.fill();});});
+ // baton trails
+ const drawBaton=(b,color,label)=>{ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();
+   b.trail.forEach((p,i)=>i?ctx.lineTo(p.x*W,p.y*H):ctx.moveTo(p.x*W,p.y*H));ctx.stroke();
+   ctx.fillStyle=color;ctx.beginPath();ctx.arc(b.x*W,b.y*H,6+baton.beatFlash*3,0,7);ctx.fill();
+   ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillText(label,b.x*W,b.y*H-16);};
+ drawBaton(baton,'#b08d3e',state.mode==='duel'?'P1 baton':'');
+ if(state.mode==='duel')drawBaton(baton2,'#6b8cae','P2 baton (WASD)');
+ baton.beatFlash=Math.max(0,baton.beatFlash-.06);
+ // particles
+ for(let i=particles.length-1;i>=0;i--){const p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.05;p.life-=.025;
+   if(p.life<=0){particles.splice(i,1);continue;}ctx.globalAlpha=p.life;ctx.fillStyle=p.color;
+   ctx.beginPath();ctx.arc(p.x,p.y,3,0,7);ctx.fill();ctx.globalAlpha=1;}
+ // score ribbon: staff + recent notes/chords scrolling
+ const ry=H*.90;ctx.strokeStyle='#3c4043';ctx.lineWidth=1;
+ for(let i=0;i<5;i++){ctx.beginPath();ctx.moveTo(0,ry+i*7);ctx.lineTo(W,ry+i*7);ctx.stroke();}
+ ctx.textAlign='left';ctx.font='12px system-ui';ctx.fillStyle='#9aa0a6';ctx.fillText('Score ribbon: chords and notes as played',12,ry-10);
+ ribbon.forEach((n,i)=>{const age=(now-n.t)/9000;if(age>1)return;const x=W-40-age*(W-90);
+   if(n.chord){ctx.fillStyle='#b08d3e';ctx.font='700 15px system-ui';ctx.fillText(n.chord,x,ry-14);
+     ctx.fillRect(x,ry,2,28);}
+   else{const y=ry+28-(n.note-60)*1.1;ctx.fillStyle='#6b8cae';ctx.beginPath();ctx.ellipse(x,y,5,3.6,-.4,0,7);ctx.fill();
+     ctx.fillRect(x+4,y-16,1.6,16);}});
+ // HUD
+ $('hudBpm').textContent=state.playing?Math.round(state.bpm):'—';
+ $('hudDyn').textContent=state.playing?['pp','p','mp','mf','f','ff'][Math.min(5,Math.floor(state.dyn*6))]:'—';
+ $('hudBeat').textContent=state.playing?(state.beat+1)+' / 4':'—';
+ $('hudDynBar').style.width=state.playing?Math.round(state.dyn*100)+'%':'0';
+ document.querySelectorAll('.beats i').forEach((d,i)=>d.classList.toggle('on',state.playing&&i===state.beat));
+}
+requestAnimationFrame(draw);
+// deep links for judges / screenshots: ?demo auto-conducts, ?play starts mouse mode
+const q=new URLSearchParams(location.search);
+if(q.has('demo')){state.demo=true;startMusic('demo');}
+else if(q.has('play'))startMusic('mouse');
+</script>
+</body></html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TabTriage — sort open tabs into a task list</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%232f6fd0'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3ET%3C/text%3E%3C/svg%3E">
+<meta name="description" content="Paste open tabs. TabTriage removes duplicates, groups tabs by project, and lists next actions. A deadline is shown only when the date appears in the tab title.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#input">Skip to tab input</a>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <p class="brand"><span class="mark" aria-hidden="true">T</span> TabTriage
+      <span class="brand-note">Taskforge entry</span></p>
+    <div class="top-actions">
+      <span class="local-note">Rule-based · runs locally · no tab data sent</span>
+      <button id="sample" type="button">47-tab sample</button>
+      <button id="focus-toggle" type="button" aria-pressed="false">Focus mode</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap intro">
+  <div class="intro-main">
+    <h1>Open tabs, sorted into next actions.</h1>
+    <p class="sub">Paste the tabs. Duplicates are removed, the rest are grouped by project,
+      and each group gets one next action. A deadline is shown only when the date text
+      appears in the tab title, quoted as evidence. Urgent wording without a date becomes
+      <em>“unclear — check this tab”</em> instead of a guessed date.</p>
+  </div>
+  <dl class="measured" aria-label="Measured sample result">
+    <div><dt>Sample, measured</dt><dd>47 tabs → 43 unique</dd></div>
+    <div><dt>Groups</dt><dd>10</dd></div>
+    <div><dt>Deadlines with evidence</dt><dd>5 dated · 2 unclear</dd></div>
+    <div><dt>Archive candidates</dt><dd>13, each with a reason</dd></div>
+    <p class="measured-note">From the included self-test (<code>node test.js</code>), one constructed
+      sample session. Not an accuracy claim on real sessions.</p>
+  </dl>
+</div>
+
+<main class="wrap">
+  <section id="focus-panel" hidden aria-label="Accessibility focus mode">
+    <p id="focus-meta" aria-live="polite"></p>
+    <div id="focus-card" aria-live="polite"></div>
+    <div class="focus-controls">
+      <button id="focus-prev" type="button">Previous</button>
+      <button id="speak" type="button">Read aloud</button>
+      <label>Speed <select id="rate"><option value="0.8">0.8×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select></label>
+      <button id="stop-speak" type="button">Stop voice</button>
+      <span class="spacer"></span>
+      <button id="focus-next" type="button">Skip</button>
+      <button id="focus-done" type="button" class="primary">Done, next task</button>
+    </div>
+    <p class="hint">Arrow keys move between tasks. One task at a time, large type.
+      “Focus mode” in the top bar exits.</p>
+  </section>
+
+  <div class="workspace">
+    <section class="input-panel" aria-labelledby="input-h">
+      <h2 id="input-h">Tabs</h2>
+      <p class="hint">One tab per line: <code>Title | https://…</code><br>
+        Markdown links, tab-separated exports, plain URLs, and JSON session exports
+        (<code>[{"title":…,"url":…}]</code>) also work.</p>
+      <label class="sr" for="input">Tab list, one per line</label>
+      <textarea id="input" rows="14" spellcheck="false"
+        placeholder="Taskforge — Submit your project by Dec 10, 2026 | https://taskforge.devpost.com/submissions/new"></textarea>
+      <button id="run" class="primary run" type="button">Sort my tabs</button>
+      <div class="row">
+        <label class="file-btn">Import session file<input id="file" type="file" accept=".txt,.md,.json" hidden></label>
+        <button id="clear" type="button">Clear</button>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <p class="hint fine">Input and done-state persist in this browser
+        (<code>localStorage</code>). Nothing is uploaded.</p>
+    </section>
+
+    <section id="results" hidden aria-labelledby="brief-h">
+      <div class="brief-head">
+        <h2 id="brief-h">Brief</h2>
+        <div class="row export">
+          <button id="copy-brief" type="button">Copy Markdown</button>
+          <button id="download-brief" type="button">Download .md</button>
+          <button type="button" onclick="window.print()">Print</button>
+        </div>
+      </div>
+      <div id="stats" class="stats"></div>
+      <p id="pipeline" class="pipeline" aria-label="Pipeline steps"></p>
+      <div id="brief"></div>
+      <section class="archive" aria-labelledby="archive-h">
+        <h3 id="archive-h">Archive candidates</h3>
+        <p class="hint">Duplicates, search pages, login pages and front pages. Each entry states its reason.</p>
+        <ul id="archive-list"></ul>
+      </section>
+    </section>
+  </div>
+
+  <section class="method" aria-labelledby="how-h">
+    <h2 id="how-h">Method</h2>
+    <ol class="how">
+      <li><strong>Parse</strong> — pasted lines, Markdown links, or a JSON session export.</li>
+      <li><strong>Dedupe</strong> — URLs are normalized (tracking parameters, <code>www.</code>, fragments and trailing
+        slashes removed) before anything else, so the same page opened three ways counts once.</li>
+      <li><strong>Cluster</strong> — keyword + domain classification groups tabs into projects/intents
+        (submit, reply, coursework, research, build, travel, documents…).</li>
+      <li><strong>Extract</strong> — each cluster gets one next action; tabs become checkable tasks.</li>
+      <li><strong>Review</strong> — a deadline is shown only if the exact date text appears in the
+        source tab, and it is quoted as evidence. Urgency without a date becomes
+        <em>“unclear — check this tab”</em>. The brief never claims more than the tab metadata supports.</li>
+    </ol>
+    <p class="hint">Limits: this build is rule-based, not an LLM. Grouping is keyword and domain matching, so
+      unusual titles can land in “Uncategorized”. It reads tab titles and URLs only, never page contents.
+      Built during Taskforge with AI coding assistance; all sample tabs are fictional examples.</p>
+  </section>
+</main>
+<footer class="wrap"><p>TabTriage. Built during the Taskforge event period with AI coding assistance. Sample tabs are fictional. No data leaves your browser.</p></footer>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TabTriage — sort open tabs into a task list</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%232f6fd0'/%3E%3Ctext x='50' y='68' font-size='58' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700'%3ET%3C/text%3E%3C/svg%3E">
+<meta name="description" content="Paste open tabs. TabTriage removes duplicates, groups tabs by project, and lists next actions. A deadline is shown only when the date appears in the tab title.">
+<style>
+/* TabTriage styles.
+   References: Things 3 (white sheet, headings with hairlines, color only where it
+   means something — blue = action, red = deadline, amber = unclear), Linear
+   (dense rows, low-contrast dividers, dim chrome), Toby (named collections).
+   No cards around every group; the list itself is the interface. */
+:root{--bg:#f5f6f8;--sheet:#fff;--ink:#1c1e21;--muted:#6b7078;--line:#e6e7ea;
+  --accent:#2f6fd0;--accent-dark:#245cae;--next-bg:#eef4fb;
+  --deadline:#b3372c;--deadline-bg:#fbeae8;--warn:#8a5a00;--warn-bg:#fdf3e0}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hiragino Sans",sans-serif;
+  background:var(--bg);color:var(--ink);line-height:1.5;font-size:15px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+.skip{position:absolute;left:-9999px}.skip:focus{left:12px;top:12px;background:#fff;padding:8px 14px;z-index:9}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+code{background:#eef0f2;padding:1px 5px;border-radius:3px;font-size:.88em;
+  font-family:ui-monospace,Menlo,Consolas,monospace}
+button,.file-btn{font:inherit;font-size:.92rem;cursor:pointer;border:1px solid #d3d6db;
+  background:var(--sheet);color:var(--ink);border-radius:6px;padding:7px 14px;font-weight:600}
+button:hover,.file-btn:hover{border-color:#aeb4bd;background:#fafbfc}
+button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible,
+input:focus-visible,.file-btn:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.primary:hover{background:var(--accent-dark);border-color:var(--accent-dark)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hint{color:var(--muted);font-size:.9rem}
+.spacer{flex:1}
+
+/* top bar: dim chrome, content first */
+.topbar{background:var(--sheet);border-bottom:1px solid var(--line)}
+.topbar-in{display:flex;align-items:center;gap:16px;min-height:54px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+.brand{margin:0;font-weight:700;font-size:1.05rem;display:flex;align-items:center;gap:9px}
+.mark{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
+  border-radius:6px;background:var(--accent);color:#fff;font-size:.95rem}
+.brand-note{color:var(--muted);font-weight:500;font-size:.88rem}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.local-note{color:var(--muted);font-size:.86rem;margin-right:6px}
+#focus-toggle[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+
+/* intro: one claim, measured numbers beside it */
+.intro{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:40px;padding-top:34px;padding-bottom:26px}
+h1{font-size:1.9rem;line-height:1.2;margin:0 0 10px;letter-spacing:-.01em}
+.sub{margin:0;max-width:44em;color:#33373d;font-size:1.02rem}
+.measured{margin:0;border-top:2px solid var(--ink);padding-top:10px;font-size:.92rem}
+.measured div{display:flex;justify-content:space-between;gap:16px;padding:5px 0;border-bottom:1px solid var(--line)}
+.measured dt{color:var(--muted)}
+.measured dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.measured-note{color:var(--muted);font-size:.84rem;margin:8px 0 0}
+
+/* workspace: input rail + brief sheet */
+.workspace{display:grid;grid-template-columns:360px minmax(0,1fr);gap:24px;align-items:start;padding-bottom:10px}
+.input-panel{position:sticky;top:20px;background:var(--sheet);border:1px solid var(--line);
+  border-radius:10px;padding:18px}
+.input-panel h2,#brief-h,.method h2{font-size:1.12rem;margin:0}
+.input-panel .hint{margin:8px 0 12px}
+textarea{width:100%;height:300px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-size:.8rem;line-height:1.55;padding:11px;border:1px solid #d3d6db;border-radius:8px;background:#fcfcfd}
+textarea:focus{background:#fff;border-color:var(--accent)}
+.run{width:100%;padding:11px;margin-top:12px;font-size:.98rem}
+.input-panel .row{margin-top:10px}
+.input-panel .row>*{flex:1;text-align:center}
+#status{font-weight:600;color:var(--accent-dark);font-size:.92rem;min-height:1.4em;margin:14px 0 0}
+.fine{margin:6px 0 0;font-size:.84rem}
+
+#results{background:var(--sheet);border:1px solid var(--line);border-radius:10px;padding:22px 26px 10px}
+.brief-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.export{margin-left:auto}
+.export button{font-weight:500;color:#33373d}
+
+/* stats: one divided strip, not seven cards */
+.stats{display:grid;grid-template-columns:repeat(7,1fr);margin:18px 0 4px;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stat{padding:10px 12px 10px 0}
+.stat+.stat{border-left:1px solid var(--line);padding-left:12px}
+.stat strong{display:block;font-size:1.35rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.stat span{font-size:.76rem;color:var(--muted);line-height:1.3;display:block}
+.pipeline{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;color:var(--muted);
+  font-size:.85rem;margin:10px 0 4px}
+.pipeline b{color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* clusters as Things-style headings: bold name, hairline, tasks below */
+.cluster{margin:26px 0 0}
+.cluster header{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;
+  border-bottom:1px solid var(--line);padding-bottom:7px}
+.rank{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;color:var(--muted)}
+.cluster h3{margin:0;font-size:1.08rem;letter-spacing:-.005em}
+.count{color:var(--muted);font-size:.86rem}
+.next{background:var(--next-bg);border-left:3px solid var(--accent);border-radius:0 6px 6px 0;
+  padding:9px 13px;margin:10px 0 2px;font-size:.96rem}
+.next strong{color:var(--accent-dark)}
+.cluster ul,.archive ul{list-style:none;padding:0;margin:0}
+.cluster li{display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center;
+  padding:8px 8px;border-radius:6px}
+.cluster li:hover{background:#f7f8fa}
+.cluster li label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;flex:1 1 300px;min-width:0}
+.cluster li input[type="checkbox"]{appearance:none;-webkit-appearance:none;flex:none;
+  width:19px;height:19px;margin:2px 0 0;border:1.5px solid #b9bec7;border-radius:50%;
+  background:#fff;cursor:pointer}
+.cluster li input[type="checkbox"]:checked{border-color:var(--accent);background:var(--accent)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.5 5 9 9.5 3.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E")
+  center/11px no-repeat}
+.cluster li.done label span{text-decoration:line-through;color:var(--muted)}
+.badge{font-size:.79rem;font-weight:600;border-radius:4px;padding:2px 8px;white-space:nowrap}
+.badge.ok{background:var(--deadline-bg);color:var(--deadline)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.muted{background:none;color:var(--muted);font-weight:500;padding-left:0}
+.evidence{font-size:.82rem;color:var(--muted);font-style:italic}
+.evidence-link{margin-left:auto;font-size:.84rem;color:var(--muted);text-decoration:none;white-space:nowrap}
+.evidence-link:hover{color:var(--accent);text-decoration:underline}
+
+.archive{margin:34px 0 18px;border-top:1px dashed #c9ccd2;padding-top:16px}
+.archive h3{margin:0;font-size:1rem;color:#33373d}
+.archive .hint{margin:5px 0 8px}
+.archive li{padding:5px 0;font-size:.9rem}
+.archive a{color:#33373d;text-decoration:none}
+.archive a:hover{color:var(--accent);text-decoration:underline}
+.archive .reason{color:var(--muted);font-size:.86rem;margin-left:8px}
+
+/* method */
+.method{margin:36px 0 8px;border-top:1px solid var(--line);padding-top:22px}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 28px;
+  padding-left:1.2em;margin:14px 0}
+.how li{font-size:.93rem}
+footer{color:var(--muted);font-size:.88rem;padding-top:20px;padding-bottom:36px}
+
+/* focus mode: one task on a plain sheet */
+#focus-panel{background:var(--sheet);border:1px solid var(--line);border-radius:12px;
+  padding:44px 48px 34px;margin:34px auto 60px;max-width:880px}
+#focus-meta{color:var(--muted);font-size:.95rem;margin:0;font-variant-numeric:tabular-nums}
+.focus-action{font-size:clamp(1.9rem,4.6vw,2.6rem);font-weight:700;line-height:1.25;
+  letter-spacing:-.01em;margin:.4em 0 .5em}
+.focus-deadline{font-size:1.1rem;margin:0 0 14px}
+.focus-deadline .badge{font-size:.95rem;padding:4px 12px}
+.focus-deadline .evidence{font-size:.95rem}
+#focus-panel a{color:var(--accent);font-size:1.05rem}
+.focus-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:34px;align-items:center;
+  border-top:1px solid var(--line);padding-top:22px}
+.focus-controls button{font-size:1rem;padding:11px 16px}
+.focus-controls select{font:inherit;padding:10px;border:1px solid #d3d6db;border-radius:6px;background:#fff}
+#focus-panel .hint{margin:16px 0 0}
+body.focus-mode .intro,body.focus-mode .workspace,body.focus-mode .method,
+body.focus-mode footer{display:none}
+
+@media (max-width:960px){
+  .intro{grid-template-columns:1fr;gap:22px}
+  .workspace{grid-template-columns:1fr}
+  .input-panel{position:static}
+  textarea{height:180px}
+  .stats{grid-template-columns:repeat(4,1fr)}
+  .stat:nth-child(5){border-left:none;padding-left:0}
+  .local-note{display:none}
+  #focus-panel{padding:30px 22px 24px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media print{.topbar,.intro,.input-panel,.method,.export,#focus-panel{display:none}
+  body{background:#fff}#results{border:none;padding:0}.workspace{display:block}}
+</style>
+</head>
+<body>
+<a class="skip" href="#input">Skip to tab input</a>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <p class="brand"><span class="mark" aria-hidden="true">T</span> TabTriage
+      <span class="brand-note">Taskforge entry</span></p>
+    <div class="top-actions">
+      <span class="local-note">Rule-based · runs locally · no tab data sent</span>
+      <button id="sample" type="button">47-tab sample</button>
+      <button id="focus-toggle" type="button" aria-pressed="false">Focus mode</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap intro">
+  <div class="intro-main">
+    <h1>Open tabs, sorted into next actions.</h1>
+    <p class="sub">Paste the tabs. Duplicates are removed, the rest are grouped by project,
+      and each group gets one next action. A deadline is shown only when the date text
+      appears in the tab title, quoted as evidence. Urgent wording without a date becomes
+      <em>“unclear — check this tab”</em> instead of a guessed date.</p>
+  </div>
+  <dl class="measured" aria-label="Measured sample result">
+    <div><dt>Sample, measured</dt><dd>47 tabs → 43 unique</dd></div>
+    <div><dt>Groups</dt><dd>10</dd></div>
+    <div><dt>Deadlines with evidence</dt><dd>5 dated · 2 unclear</dd></div>
+    <div><dt>Archive candidates</dt><dd>13, each with a reason</dd></div>
+    <p class="measured-note">From the included self-test (<code>node test.js</code>), one constructed
+      sample session. Not an accuracy claim on real sessions.</p>
+  </dl>
+</div>
+
+<main class="wrap">
+  <section id="focus-panel" hidden aria-label="Accessibility focus mode">
+    <p id="focus-meta" aria-live="polite"></p>
+    <div id="focus-card" aria-live="polite"></div>
+    <div class="focus-controls">
+      <button id="focus-prev" type="button">Previous</button>
+      <button id="speak" type="button">Read aloud</button>
+      <label>Speed <select id="rate"><option value="0.8">0.8×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select></label>
+      <button id="stop-speak" type="button">Stop voice</button>
+      <span class="spacer"></span>
+      <button id="focus-next" type="button">Skip</button>
+      <button id="focus-done" type="button" class="primary">Done, next task</button>
+    </div>
+    <p class="hint">Arrow keys move between tasks. One task at a time, large type.
+      “Focus mode” in the top bar exits.</p>
+  </section>
+
+  <div class="workspace">
+    <section class="input-panel" aria-labelledby="input-h">
+      <h2 id="input-h">Tabs</h2>
+      <p class="hint">One tab per line: <code>Title | https://…</code><br>
+        Markdown links, tab-separated exports, plain URLs, and JSON session exports
+        (<code>[{"title":…,"url":…}]</code>) also work.</p>
+      <label class="sr" for="input">Tab list, one per line</label>
+      <textarea id="input" rows="14" spellcheck="false"
+        placeholder="Taskforge — Submit your project by Dec 10, 2026 | https://taskforge.devpost.com/submissions/new"></textarea>
+      <button id="run" class="primary run" type="button">Sort my tabs</button>
+      <div class="row">
+        <label class="file-btn">Import session file<input id="file" type="file" accept=".txt,.md,.json" hidden></label>
+        <button id="clear" type="button">Clear</button>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+      <p class="hint fine">Input and done-state persist in this browser
+        (<code>localStorage</code>). Nothing is uploaded.</p>
+    </section>
+
+    <section id="results" hidden aria-labelledby="brief-h">
+      <div class="brief-head">
+        <h2 id="brief-h">Brief</h2>
+        <div class="row export">
+          <button id="copy-brief" type="button">Copy Markdown</button>
+          <button id="download-brief" type="button">Download .md</button>
+          <button type="button" onclick="window.print()">Print</button>
+        </div>
+      </div>
+      <div id="stats" class="stats"></div>
+      <p id="pipeline" class="pipeline" aria-label="Pipeline steps"></p>
+      <div id="brief"></div>
+      <section class="archive" aria-labelledby="archive-h">
+        <h3 id="archive-h">Archive candidates</h3>
+        <p class="hint">Duplicates, search pages, login pages and front pages. Each entry states its reason.</p>
+        <ul id="archive-list"></ul>
+      </section>
+    </section>
+  </div>
+
+  <section class="method" aria-labelledby="how-h">
+    <h2 id="how-h">Method</h2>
+    <ol class="how">
+      <li><strong>Parse</strong> — pasted lines, Markdown links, or a JSON session export.</li>
+      <li><strong>Dedupe</strong> — URLs are normalized (tracking parameters, <code>www.</code>, fragments and trailing
+        slashes removed) before anything else, so the same page opened three ways counts once.</li>
+      <li><strong>Cluster</strong> — keyword + domain classification groups tabs into projects/intents
+        (submit, reply, coursework, research, build, travel, documents…).</li>
+      <li><strong>Extract</strong> — each cluster gets one next action; tabs become checkable tasks.</li>
+      <li><strong>Review</strong> — a deadline is shown only if the exact date text appears in the
+        source tab, and it is quoted as evidence. Urgency without a date becomes
+        <em>“unclear — check this tab”</em>. The brief never claims more than the tab metadata supports.</li>
+    </ol>
+    <p class="hint">Limits: this build is rule-based, not an LLM. Grouping is keyword and domain matching, so
+      unusual titles can land in “Uncategorized”. It reads tab titles and URLs only, never page contents.
+      Built during Taskforge with AI coding assistance; all sample tabs are fictional examples.</p>
+  </section>
+</main>
+<footer class="wrap"><p>TabTriage. Built during the Taskforge event period with AI coding assistance. Sample tabs are fictional. No data leaves your browser.</p></footer>
+<script>
+'use strict';
+/* TabTriage. Paste a list of open tabs, get a grouped task list.
+   No LLM API: grouping is keyword/domain matching, and a deadline is
+   shown only when the date text appears in the tab title (see
+   reviewDeadline). Everything runs in the browser.
+   Read top to bottom: parse, dedupe, classify, deadlines, triage, UI. */
+
+/* ---------------- sample data: one student's deadline night, 47 tabs -------- */
+const SAMPLE_TABS = [
+'Taskforge — Submit your project by Dec 10, 2026 5:00 PM EST | https://taskforge.devpost.com/submissions/new',
+'Taskforge rules — eligibility and judging | https://taskforge.devpost.com/rules',
+'Taskforge submission form (duplicate tab) | https://taskforge.devpost.com/submissions/new?utm_source=newsletter&utm_medium=email',
+'How to record a 2 minute demo video — YouTube | https://www.youtube.com/watch?v=demo123',
+'Web Speech API — MDN Web Docs | https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API',
+'SpeechSynthesis.speak() — MDN | https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis/speak',
+'ARIA live regions — MDN | https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/ARIA_Live_Regions',
+'WCAG 2.2 quick reference | https://www.w3.org/WAI/WCAG22/quickref/',
+'Vercel deployment docs | https://vercel.com/docs/deployments/overview',
+'Vercel docs (opened again) | https://www.vercel.com/docs/deployments/overview/#production',
+'GitHub — tab-triage repository issues | https://github.com/example/tab-triage/issues',
+'Linear algebra final test — Dec 18, 2026 — university LMS | https://lms.example-university.ac.jp/courses/math/final',
+'Linear algebra lecture 11 slides (PDF) | https://lms.example-university.ac.jp/courses/math/lecture11.pdf',
+'Matrix transformations — Khan Academy | https://www.khanacademy.org/math/linear-algebra/matrix-transformations',
+'Eigenvalues explained — YouTube | https://www.youtube.com/watch?v=eigen456',
+'Statistics assignment 4 — due 2026-12-14 — LMS | https://lms.example-university.ac.jp/courses/stats/assignment4',
+'Statistics assignment 4 (same page, tracking link) | https://lms.example-university.ac.jp/courses/stats/assignment4?fbclid=abc123',
+'p-values and confidence intervals — reading | https://en.wikipedia.org/wiki/P-value',
+'Python pandas documentation | https://pandas.pydata.org/docs/',
+'Reply: group project meeting time — Gmail thread | https://mail.google.com/mail/u/0/#inbox/thread-group-project',
+'Urgent: reply to professor before the deadline — Gmail draft | https://mail.google.com/mail/u/0/#drafts/extension',
+'Slack — #team-general unread messages | https://app.slack.com/client/T000/C-general',
+'Discord — hackathon announcements channel | https://discord.com/channels/000/announcements',
+'Calendar — December 2026 | https://calendar.google.com/calendar/u/0/r/month',
+'Train timetable — Suita to Kyoto, Dec 19 | https://www.jorudan.co.jp/norikae/cgi-bin/norikae.cgi?from=suita',
+'Hotel booking — Kyoto, check-in Dec 19, 2026 | https://www.booking.com/hotel/jp/example-kyoto.html',
+'Flight search — Osaka to Tokyo | https://www.google.com/travel/flights?q=osaka+to+tokyo',
+'Weather forecast — Osaka this week | https://www.jma.go.jp/bosai/forecast/',
+'Research paper: attention and task switching (PDF) | https://arxiv.org/abs/2401.00001',
+'Paper: cognitive load in dense dashboards | https://dl.acm.org/doi/10.1145/example',
+'Google Scholar search — tab overload productivity | https://scholar.google.com/scholar?q=tab+overload+productivity',
+'How many tabs is too many? — blog post | https://example-blog.com/tab-overload',
+'Notion — hackathon notes and checklist | https://www.notion.so/hackathon-notes',
+'Google Docs — pitch script draft | https://docs.google.com/document/d/example-pitch/edit',
+'Google Docs — pitch script draft (second copy) | https://docs.google.com/document/d/example-pitch/edit?usp=sharing',
+'Figma — TabTriage wireframe | https://www.figma.com/file/example-tabtriage',
+'Canva — presentation thumbnail | https://www.canva.com/design/example-thumbnail',
+'Amazon — USB-C hub product page | https://www.amazon.co.jp/dp/B000EXAMPLE',
+'Shopping cart — stationery store | https://example-store.jp/cart',
+'Bank account login | https://www.example-bank.co.jp/login',
+'News — top stories today | https://www3.nhk.or.jp/news/',
+'News article — AI tools for students | https://example-news.com/ai-tools-students',
+'Reddit — r/productivity discussion on tab hoarding | https://www.reddit.com/r/productivity/comments/example',
+'Stack Overflow — normalize URL in JavaScript | https://stackoverflow.com/questions/000/normalize-url',
+'MDN — URL API reference | https://developer.mozilla.org/en-US/docs/Web/API/URL',
+'Untitled document | https://docs.google.com/document/d/untitled-draft/edit',
+'Application form — submit before the deadline | https://example.org/apply/form',
+];
+
+/* ---------------- parsing --------------------------------------------------- */
+const URL_RE = /https?:\/\/[^\s<>"')\]]+/i;
+function parseTabs(text) {
+  const tabs = []; const skipped = [];
+  const trimmed = (text || '').trim();
+  if (!trimmed) return { tabs, skipped };
+  // JSON session export: [{title,url}, ...] or {tabs:[...]}
+  if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+    try {
+      const data = JSON.parse(trimmed);
+      const arr = Array.isArray(data) ? data : (data.tabs || data.windows?.flatMap(w => w.tabs || []) || []);
+      for (const item of arr) {
+        const url = item.url || item.href || '';
+        if (url) tabs.push({ title: (item.title || url).trim(), url: url.trim() });
+      }
+      if (tabs.length) return { tabs, skipped };
+    } catch (e) { /* fall through to line parsing */ }
+  }
+  for (const rawLine of trimmed.split(/\r?\n/)) {
+    const line = rawLine.trim().replace(/^[-*•\d.)\s]+/, '');
+    if (!line) continue;
+    const md = line.match(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/);
+    if (md) { tabs.push({ title: md[1].trim(), url: md[2].trim() }); continue; }
+    const m = line.match(URL_RE);
+    if (!m) { skipped.push(rawLine.trim()); continue; }
+    const url = m[0].replace(/[.,;]+$/, '');
+    let title = line.replace(m[0], '').replace(/[\s|–—\-:：\t]+$/g, '').replace(/^[\s|–—\-:：\t]+/g, '').trim();
+    if (!title) { try { title = new URL(url).hostname; } catch (e) { title = url; } }
+    tabs.push({ title, url });
+  }
+  return { tabs, skipped };
+}
+
+/* ---------------- URL normalization + dedup --------------------------------- */
+const TRACKING = /^(utm_|fbclid$|gclid$|dclid$|msclkid$|ref$|ref_src$|usp$|si$|feature$|igshid$|mc_cid$|mc_eid$|_ga$)/i;
+function normalizeUrl(raw) {
+  try {
+    const u = new URL(raw.trim());
+    u.protocol = 'https:';
+    u.hostname = u.hostname.toLowerCase().replace(/^www\./, '');
+    if ((u.port === '80') || (u.port === '443')) u.port = '';
+    if (!u.hash.includes('/')) u.hash = ''; // keep SPA route hashes, drop plain anchors
+    let path = u.pathname.replace(/\/index\.(html?|php)$/i, '/').replace(/\/{2,}/g, '/');
+    if (path.length > 1) path = path.replace(/\/+$/, '');
+    u.pathname = path;
+    const params = [...u.searchParams.entries()].filter(([k]) => !TRACKING.test(k));
+    params.sort((a, b) => a[0].localeCompare(b[0]));
+    u.search = params.length ? '?' + new URLSearchParams(params).toString() : '';
+    return u.toString().replace(/\/$/, '');
+  } catch (e) { return raw.trim().toLowerCase(); }
+}
+function dedupe(tabs) {
+  const seen = new Map(); const unique = []; const duplicates = [];
+  for (const tab of tabs) {
+    const key = normalizeUrl(tab.url);
+    if (seen.has(key)) duplicates.push({ ...tab, duplicateOf: seen.get(key).title, normalized: key });
+    else { const t = { ...tab, normalized: key }; seen.set(key, t); unique.push(t); }
+  }
+  return { unique, duplicates };
+}
+
+/* ---------------- clusters (keyword + domain classification) ---------------- */
+const CLUSTERS = [
+  { id:'submit', name:'Submit & apply', verb:'Submit', kw:['submit','submission','apply','application','devpost','entry','register','締切','提出','応募','申し込'], domains:['devpost.com','forms.gle'] },
+  { id:'reply', name:'Reply & communicate', verb:'Reply to', kw:['reply','inbox','unread','message','thread','draft','返信','メール'], domains:['mail.google.com','app.slack.com','discord.com','outlook'] },
+  { id:'study', name:'Coursework & study', verb:'Study / finish', kw:['lecture','assignment','final test','exam','quiz','course','lms','homework','syllabus','授業','課題','試験','テスト'], domains:['lms.','khanacademy.org','coursera.org','edx.org'] },
+  { id:'research', name:'Read & research', verb:'Read & cite', kw:['paper','research','arxiv','doi','scholar','journal','study on','論文','研究'], domains:['arxiv.org','scholar.google.com','dl.acm.org','en.wikipedia.org','nature.com'] },
+  { id:'build', name:'Code & build', verb:'Build with', kw:['documentation','docs','api','github','stackoverflow','mdn','reference','deploy','repository','issues'], domains:['github.com','developer.mozilla.org','stackoverflow.com','vercel.com','pandas.pydata.org','w3.org'] },
+  { id:'plan', name:'Plan, book & travel', verb:'Book / check', kw:['booking','hotel','flight','train','timetable','calendar','weather','forecast','ticket','予約','天気'], domains:['booking.com','calendar.google.com','jorudan.co.jp','jma.go.jp','google.com/travel','maps.google'] },
+  { id:'docs', name:'Documents & design', verb:'Finish', kw:['document','draft','notes','checklist','wireframe','presentation','script','slides','資料'], domains:['docs.google.com','notion.so','figma.com','canva.com','drive.google.com'] },
+  { id:'buy', name:'Buy & pay', verb:'Decide / pay', kw:['cart','checkout','product page','price','bank','login','payment','購入','支払'], domains:['amazon.','rakuten.','example-bank'] },
+  { id:'watch', name:'Watch & learn', verb:'Watch', kw:['youtube','video','watch','tutorial','動画'], domains:['youtube.com','youtu.be','vimeo.com'] },
+  { id:'browse', name:'News & browsing', verb:'Skim or close', kw:['news','blog','reddit','discussion','top stories','article','ニュース'], domains:['nhk.or.jp','reddit.com','news'] },
+];
+function classify(tab) {
+  const hay = (tab.title + ' ' + tab.url).toLowerCase();
+  let best = null, bestScore = 0;
+  for (const c of CLUSTERS) {
+    let score = 0;
+    for (const d of c.domains) if (hay.includes(d)) score += 3;
+    for (const k of c.kw) {
+      const kw = k.toLowerCase();
+      // word-boundary match for ASCII keywords so "exam" does not fire on "example.com"
+      const hit = /^[a-z0-9 ]+$/.test(kw)
+        ? new RegExp('\\b' + kw.replace(/ /g, '\\s+') + '\\b').test(hay)
+        : hay.includes(kw);
+      if (hit) score += 2;
+    }
+    if (score > bestScore) { bestScore = score; best = c; }
+  }
+  return best && bestScore >= 2 ? best : { id:'other', name:'Uncategorized — check these', verb:'Check' };
+}
+
+/* ---------------- deadline extraction + reviewer ---------------------------- */
+const MONTHS = {jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11,
+  january:0,february:1,march:2,april:3,june:5,july:6,august:7,september:8,october:9,november:10,december:11};
+const URGENCY = /\b(deadline|due|submit|submission|apply|expires?|last chance|final)\b|締切|期限|提出|応募/i;
+function extractDeadline(tab, now) {
+  const text = tab.title;
+  let m;
+  if ((m = text.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/)))
+    return found(new Date(+m[1], +m[2]-1, +m[3]), m[0], now);
+  if ((m = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?!\d)(?:st|nd|rd|th)?(?:,?\s*(20\d{2}))?/i)))
+    return found(new Date(m[3] ? +m[3] : now.getFullYear(), MONTHS[m[1].toLowerCase()], +m[2]), m[0], now);
+  if ((m = text.match(/(\d{1,2})月(\d{1,2})日/)))
+    return found(new Date(now.getFullYear(), +m[1]-1, +m[2]), m[0], now);
+  if ((m = text.match(/\b(\d{1,2})\/(\d{1,2})\b/)) && +m[1] >= 1 && +m[1] <= 12 && +m[2] <= 31)
+    return found(new Date(now.getFullYear(), +m[1]-1, +m[2]), m[0] + ' (month/day as written)', now);
+  if ((m = text.match(/\b(due|deadline|submit)[^.|]{0,24}\b(today|tomorrow|tonight)\b/i)) ||
+      (m = text.match(/\b(today|tomorrow|tonight)\b[^.|]{0,24}\b(due|deadline)\b/i)))
+    return { status:'relative', label:'“' + m[0] + '” — as written in the tab', evidence:m[0], date:null };
+  if (URGENCY.test(text))
+    return { status:'unclear', label:'unclear — check this tab', evidence:null, date:null };
+  return { status:'none', label:'No deadline stated in tab text', evidence:null, date:null };
+}
+function found(date, evidence, now) {
+  const days = Math.round((new Date(date.getFullYear(),date.getMonth(),date.getDate()) -
+    new Date(now.getFullYear(),now.getMonth(),now.getDate())) / 86400000);
+  const label = date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) +
+    (days < 0 ? ` (${-days}d ago — may be past)` : days === 0 ? ' (today)' : days === 1 ? ' (tomorrow)' : ` (in ${days}d)`);
+  return { status:'found', label, evidence, date, days };
+}
+/* Reviewer: a deadline may only be shown if its evidence text literally
+   appears in the source tab title. Anything else is downgraded to unclear. */
+function reviewDeadline(tab, dl) {
+  if ((dl.status === 'found' || dl.status === 'relative') && dl.evidence) {
+    const probe = dl.evidence.replace(/\s*\(month\/day as written\)$/, '');
+    if (!tab.title.toLowerCase().includes(probe.toLowerCase().replace(/[“”]/g,'')))
+      return { status:'unclear', label:'unclear — check this tab', evidence:null, date:null, reviewed:'downgraded: evidence not in source' };
+    return { ...dl, reviewed:'verified against tab text' };
+  }
+  return { ...dl, reviewed: dl.status === 'unclear' ? 'blocked: urgency implied, no date in source' : 'no deadline claimed' };
+}
+
+/* ---------------- archive candidates ---------------------------------------- */
+function archiveReason(tab, cluster) {
+  const t = tab.title.toLowerCase(), u = tab.url.toLowerCase();
+  if (/search|scholar\.google|google\.com\/travel|\/scholar\?/.test(u) || /search —|search results/.test(t))
+    return 'Search-results page — re-runnable anytime';
+  if (/login|sign in/.test(t) || /\/login\b/.test(u)) return 'Login page — no task content';
+  if (/top stories|news —|homepage|^home$/.test(t)) return 'Front page — nothing specific to act on';
+  if (/untitled/.test(t)) return 'Untitled document — name it or close it';
+  if (cluster.id === 'browse') return 'Reading material with no deadline or action';
+  if (cluster.id === 'buy' && /cart/.test(t)) return 'Cart left open — decide or close';
+  return null;
+}
+
+/* ---------------- triage pipeline ------------------------------------------- */
+function triage(text, now = new Date()) {
+  const { tabs, skipped } = parseTabs(text);
+  const { unique, duplicates } = dedupe(tabs);
+  const tasks = unique.map((tab, i) => {
+    const cluster = classify(tab);
+    const deadline = reviewDeadline(tab, extractDeadline(tab, now));
+    const archive = archiveReason(tab, cluster);
+    return { id:i, title:tab.title, url:tab.url, normalized:tab.normalized, cluster,
+      action: cluster.verb + ': ' + tab.title.replace(/\s*[|–—-]\s*(gmail|lms|youtube|mdn).*$/i,''),
+      deadline, archive };
+  });
+  const byCluster = new Map();
+  for (const task of tasks) {
+    if (!byCluster.has(task.cluster.id)) byCluster.set(task.cluster.id, { ...task.cluster, tasks:[] });
+    byCluster.get(task.cluster.id).tasks.push(task);
+  }
+  const clusters = [...byCluster.values()].map(c => {
+    const foundDl = c.tasks.filter(t => t.deadline.status === 'found');
+    const earliest = foundDl.length ? Math.min(...foundDl.map(t => t.deadline.days)) : null;
+    const unclear = c.tasks.filter(t => t.deadline.status === 'unclear').length;
+    const score = (earliest !== null ? Math.max(0, 60 - earliest * 4) : 0) + unclear * 18 + c.tasks.length;
+    const sorted = [...c.tasks].sort((a,b) => taskRank(a) - taskRank(b));
+    return { ...c, tasks:sorted, earliest, unclear, score, next: sorted.find(t => !t.archive) || sorted[0] };
+  }).sort((a,b) => b.score - a.score);
+  const archive = [
+    ...duplicates.map(d => ({ title:d.title, url:d.url, reason:'Duplicate of “' + d.duplicateOf + '” (same normalized URL)' })),
+    ...tasks.filter(t => t.archive).map(t => ({ title:t.title, url:t.url, reason:t.archive })),
+  ];
+  const orderedTasks = clusters.flatMap(c => c.tasks.filter(t => !t.archive));
+  return { inputCount: tabs.length, skipped, uniqueCount: unique.length,
+    duplicateCount: duplicates.length, duplicates, clusters, tasks, orderedTasks, archive,
+    unclearCount: tasks.filter(t => t.deadline.status === 'unclear').length,
+    datedCount: tasks.filter(t => t.deadline.status === 'found' || t.deadline.status === 'relative').length };
+}
+function taskRank(t) {
+  if (t.deadline.status === 'found') return t.deadline.days;
+  if (t.deadline.status === 'relative') return 0.5;
+  if (t.deadline.status === 'unclear') return 2;
+  return 999;
+}
+function briefMarkdown(r) {
+  const lines = ['# TabTriage brief', '',
+    `${r.inputCount} tabs in → ${r.uniqueCount} unique (${r.duplicateCount} duplicates removed), ` +
+    `${r.clusters.length} clusters, ${r.datedCount} evidence-backed deadlines, ${r.unclearCount} unclear.`, ''];
+  for (const c of r.clusters) {
+    lines.push(`## ${c.name} (${c.tasks.length})`, `Next action: ${c.next.action}`, '');
+    for (const t of c.tasks)
+      lines.push(`- [ ] ${t.action} — deadline: ${t.deadline.label}` +
+        (t.deadline.evidence ? ` (evidence: “${t.deadline.evidence}”)` : '') + ` — ${t.url}`);
+    lines.push('');
+  }
+  lines.push('## Archive candidates (safe to close)');
+  for (const a of r.archive) lines.push(`- ${a.title} — ${a.reason} — ${a.url}`);
+  lines.push('', '_Generated by TabTriage (rule-based, in-browser). Deadlines are only shown when the date appears in the tab text._');
+  return lines.join('\n');
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { SAMPLE_TABS, parseTabs, normalizeUrl, dedupe, classify, extractDeadline, reviewDeadline, triage, briefMarkdown };
+}
+
+/* ---------------- UI --------------------------------------------------------- */
+if (typeof document !== 'undefined') {
+  const $ = s => document.querySelector(s);
+  let result = null, focusIdx = 0;
+  const done = new Set(JSON.parse(localStorage.getItem('tabtriage-done') || '[]'));
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const dlBadge = t => {
+    const d = t.deadline;
+    if (d.status === 'found' || d.status === 'relative')
+      return `<span class="badge ok" title="Reviewer: ${esc(d.reviewed)}">Deadline: ${esc(d.label)}</span>` +
+             (d.evidence ? ` <span class="evidence">evidence: “${esc(d.evidence)}”</span>` : '');
+    if (d.status === 'unclear')
+      return `<span class="badge warn" title="Reviewer: ${esc(d.reviewed)}">unclear - check this tab</span>`;
+    return `<span class="badge muted">no deadline in tab text</span>`;
+  };
+
+  function render() {
+    const r = result; if (!r) return;
+    $('#stats').innerHTML = [
+      [r.inputCount,'tabs in'],[r.uniqueCount,'unique tabs'],[r.duplicateCount,'duplicates removed'],
+      [r.clusters.length,'clusters'],[r.datedCount,'evidence-backed deadlines'],
+      [r.unclearCount,'unclear — check tab'],[r.archive.length,'archive candidates'],
+    ].map(([n,l]) => `<div class="stat"><strong>${n}</strong><span>${l}</span></div>`).join('');
+    $('#pipeline').innerHTML =
+      `<span>1. Parse <b>${r.inputCount}</b></span>→<span>2. Dedupe by normalized URL <b>−${r.duplicateCount}</b></span>→` +
+      `<span>3. Cluster <b>${r.clusters.length}</b></span>→<span>4. Extract tasks</span>→` +
+      `<span>5. Reviewer check <b>${r.unclearCount} unclear</b></span>`;
+    $('#brief').innerHTML = r.clusters.map((c,i) => `
+      <section class="cluster" aria-label="${esc(c.name)}">
+        <header><span class="rank">#${i+1}</span><h3>${esc(c.name)}</h3>
+          <span class="count">${c.tasks.length} tabs</span>
+          ${c.earliest !== null ? `<span class="badge ok">earliest deadline in ${c.earliest}d</span>` : ''}
+          ${c.unclear ? `<span class="badge warn">${c.unclear} unclear</span>` : ''}</header>
+        <p class="next"><strong>Next action:</strong> ${esc(c.next.action)} ${dlBadge(c.next)}</p>
+        <ul>${c.tasks.map(t => `
+          <li class="${done.has(t.normalized) ? 'done' : ''}">
+            <label><input type="checkbox" data-done="${esc(t.normalized)}" ${done.has(t.normalized) ? 'checked' : ''}>
+            <span>${esc(t.action)}</span></label>
+            ${dlBadge(t)}
+            <a class="evidence-link" href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">source tab</a>
+            ${t.archive ? `<span class="badge muted">archive: ${esc(t.archive)}</span>` : ''}
+          </li>`).join('')}</ul>
+      </section>`).join('');
+    $('#archive-list').innerHTML = r.archive.length ? r.archive.map(a =>
+      `<li><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>
+       <span class="reason">${esc(a.reason)}</span></li>`).join('')
+      : '<li>Nothing safe to archive yet.</li>';
+    $('#results').hidden = false;
+    document.querySelectorAll('[data-done]').forEach(cb => cb.addEventListener('change', () => {
+      cb.checked ? done.add(cb.dataset.done) : done.delete(cb.dataset.done);
+      localStorage.setItem('tabtriage-done', JSON.stringify([...done]));
+      cb.closest('li').classList.toggle('done', cb.checked);
+    }));
+    renderFocus();
+  }
+
+  function run(scroll = true) {
+    const text = $('#input').value;
+    localStorage.setItem('tabtriage-input', text);
+    result = triage(text);
+    focusIdx = 0;
+    if (!result.inputCount) { $('#status').textContent = 'No tabs found — paste lines like “Title | https://…”, or load the sample.'; return; }
+    $('#status').textContent = `Triaged ${result.inputCount} tabs into ${result.clusters.length} clusters. ` +
+      `${result.duplicateCount} duplicates removed, ${result.unclearCount} deadlines marked unclear instead of guessed.` +
+      (result.skipped.length ? ` ${result.skipped.length} line(s) had no URL and were skipped.` : '');
+    render();
+    if (scroll) $('#results').scrollIntoView({ behavior:'smooth', block:'start' });
+  }
+
+  /* accessibility focus mode: one task at a time */
+  function renderFocus() {
+    if (!result) return;
+    const list = result.orderedTasks.filter(t => !done.has(t.normalized));
+    const el = $('#focus-card');
+    if (!list.length) { el.innerHTML = '<p class="focus-action">All tasks are done or archived.</p>'; $('#focus-meta').textContent=''; return; }
+    focusIdx = Math.min(focusIdx, list.length - 1);
+    const t = list[focusIdx];
+    $('#focus-meta').textContent = `Task ${focusIdx+1} of ${list.length} · ${t.cluster.name}`;
+    el.innerHTML = `<p class="focus-action">${esc(t.action)}</p>
+      <p class="focus-deadline">${dlBadge(t)}</p>
+      <p><a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Open the source tab</a></p>`;
+    el.dataset.speak = `${t.action}. Deadline: ${t.deadline.label}.`;
+  }
+  function speak() {
+    const text = $('#focus-card').dataset.speak; if (!text) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = parseFloat($('#rate').value || '1');
+    speechSynthesis.speak(u);
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const saved = localStorage.getItem('tabtriage-input');
+    if (saved) $('#input').value = saved;
+    $('#sample').addEventListener('click', () => {
+      $('#input').value = SAMPLE_TABS.join('\n');
+      $('#status').textContent = 'Loaded the 47-tab sample session. Press “Triage my tabs”.';
+      run();
+    });
+    $('#run').addEventListener('click', run);
+    $('#clear').addEventListener('click', () => { $('#input').value=''; localStorage.removeItem('tabtriage-input'); $('#results').hidden=true; $('#status').textContent='Cleared.'; });
+    $('#file').addEventListener('change', e => {
+      const f = e.target.files[0]; if (!f) return;
+      f.text().then(txt => { $('#input').value = txt; run(); });
+    });
+    $('#copy-brief').addEventListener('click', async () => {
+      if (!result) return;
+      await navigator.clipboard.writeText(briefMarkdown(result));
+      $('#status').textContent = 'Brief copied as Markdown.';
+    });
+    $('#download-brief').addEventListener('click', () => {
+      if (!result) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([briefMarkdown(result)], {type:'text/markdown'}));
+      a.download = 'tabtriage-brief.md'; a.click(); URL.revokeObjectURL(a.href);
+    });
+    $('#focus-toggle').addEventListener('click', () => {
+      const on = document.body.classList.toggle('focus-mode');
+      $('#focus-toggle').setAttribute('aria-pressed', on);
+      $('#focus-panel').hidden = !on;
+      if (on) { if (!result) { $('#input').value = SAMPLE_TABS.join('\n'); run(); } renderFocus(); $('#focus-next').focus(); }
+      else speechSynthesis.cancel();
+    });
+    $('#focus-next').addEventListener('click', () => { focusIdx++; renderFocus(); });
+    $('#focus-prev').addEventListener('click', () => { focusIdx = Math.max(0, focusIdx-1); renderFocus(); });
+    $('#focus-done').addEventListener('click', () => {
+      const list = result.orderedTasks.filter(t => !done.has(t.normalized));
+      if (list[focusIdx]) { done.add(list[focusIdx].normalized); localStorage.setItem('tabtriage-done', JSON.stringify([...done])); }
+      render();
+    });
+    $('#speak').addEventListener('click', speak);
+    $('#stop-speak').addEventListener('click', () => speechSynthesis.cancel());
+    document.addEventListener('keydown', e => {
+      if (!document.body.classList.contains('focus-mode')) return;
+      if (e.key === 'ArrowRight') { focusIdx++; renderFocus(); }
+      if (e.key === 'ArrowLeft') { focusIdx = Math.max(0, focusIdx-1); renderFocus(); }
+    });
+    // one-click demo: ?demo=1 (and default first visit shows the sample brief)
+    const params = new URLSearchParams(location.search);
+    if (params.has('demo') || params.has('focus') || !saved) {
+      $('#input').value = SAMPLE_TABS.join('\n'); run(false);
+    }
+    if (params.has('focus')) $('#focus-toggle').click();
+  });
+}
+
+</script>
+</body>
+</html>
